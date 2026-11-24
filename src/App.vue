@@ -3,7 +3,7 @@ import AgendaSemanal from './components/AgendaSemanal.vue'
 </script>
 
 <template>
-  <main class="min-h-screen bg-slate-50">
+  <main class="min-h-screen bg-crema text-espresso">
     <AgendaSemanal />
   </main>
 </template>

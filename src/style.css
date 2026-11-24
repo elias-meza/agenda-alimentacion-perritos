@@ -1,1 +1,14 @@
 @import "tailwindcss";
+
+@theme {
+  --color-crema: #faf6f0;
+  --color-crema-calida: #fffdf9;
+  --color-arena: #fde4b4;
+  --color-arena-suave: #fef5e4;
+  --color-canela: #965944;
+  --color-canela-oscuro: #7a4533;
+  --color-canela-suave: #f6ebe5;
+  --color-espresso: #4a2519;
+  --color-cacao: #7a5c50;
+  --color-almohadilla: #5e464c;
+}
