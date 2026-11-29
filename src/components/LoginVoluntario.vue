@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useAuthVoluntario } from '../composables/useAuthVoluntario'
-import tobyBienvenidaImg from '../assets/dogs/Toby_3.webp'
+import argosMosqueterosImg from '../assets/dogs/Argos-y-Mosqueteros.webp'
 
 const { iniciandoSesion, errorAuth, iniciarSesion } = useAuthVoluntario()
 
@@ -33,12 +33,13 @@ onUnmounted(() => {
 <template>
   <section class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-4 sm:p-6">
     <div class="overflow-hidden rounded-2xl border border-[#e6d8cc] bg-crema-calida p-6 shadow-sm sm:p-7">
-      <div class="-mx-6 -mt-6 mb-5 border-b border-[#efe4da] bg-gradient-to-b from-arena-suave to-crema-calida px-6 pt-5 sm:-mx-7 sm:-mt-7">
-        <div class="flex flex-col items-center text-center">
+      <div class="-mx-6 -mt-6 mb-5 border-b border-[#efe4da] bg-gradient-to-b from-arena-suave to-crema-calida px-4 pt-4 pb-0 sm:-mx-7 sm:-mt-7 sm:px-6">
+        <!-- Foto grupal: Argos y Mosqueteros (720×385, fondo transparente, 67 KB) -->
+        <div class="flex items-end justify-center">
           <img
-            :src="tobyBienvenidaImg"
-            alt="Toby esperando con su plato de alimento"
-            class="h-36 w-auto object-contain object-bottom drop-shadow-xs sm:h-40"
+            :src="argosMosqueterosImg"
+            alt="Argos y Mosqueteros esperando su alimento"
+            class="w-full max-w-xs object-contain object-bottom drop-shadow-sm sm:max-w-sm"
           />
         </div>
       </div>
