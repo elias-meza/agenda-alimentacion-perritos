@@ -10,6 +10,7 @@ export interface ReservaDB {
     fecha: string // "YYYY-MM-DD"
     jornada: Jornada
     grupo: GrupoReserva
+    voluntario_id: string | null
     nombre_voluntario: string
     nota: string | null
     cupos: number
@@ -52,7 +53,7 @@ export function useAgendaReservas() {
         try {
             const { data, error } = await supabase
                 .from('reservas')
-                .select('id, fecha, jornada, grupo, nombre_voluntario, nota, cupos, estado')
+                .select('id, fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado')
                 .eq('estado', 'confirmada')
                 .gte('fecha', fechaInicioISO)
                 .lte('fecha', fechaFinISO)
@@ -72,6 +73,7 @@ export function useAgendaReservas() {
             reservas.value = ((data ?? []) as Array<Partial<ReservaDB>>).map((r) => ({
                 ...(r as ReservaDB),
                 grupo: r.grupo ?? 'ambos',
+                voluntario_id: r.voluntario_id ?? null,
             }))
         } catch {
             if (idActual === solicitudSemanaId) {
@@ -90,7 +92,6 @@ export function useAgendaReservas() {
         fecha: string
         jornada: Jornada
         grupo: GrupoReserva
-        nombre: string
         nota?: string
         maxCupos: number
         bloquearJornada?: boolean
@@ -108,15 +109,17 @@ export function useAgendaReservas() {
                 p_fecha: params.fecha,
                 p_jornada: params.jornada,
                 p_grupo: params.grupo,
-                p_nombre: params.nombre,
                 p_nota: params.nota ?? null,
                 p_max_cupos: params.maxCupos,
                 p_bloquear_jornada: params.bloquearJornada ?? false,
             })
 
             if (error) {
-                if ((error.message ?? '').includes('SIN_CUPOS')) {
+                const msg = error.message ?? ''
+                if (msg.includes('SIN_CUPOS')) {
                     errorMensaje.value = 'Este turno ya no tiene cupos disponibles para esta solicitud.'
+                } else if (msg.includes('VOLUNTARIO_NO_AUTORIZADO')) {
+                    errorMensaje.value = 'Tu usuario no está habilitado como voluntario activo.'
                 } else {
                     errorMensaje.value = 'No se pudo registrar tu reserva. Intenta nuevamente.'
                 }
@@ -124,12 +127,16 @@ export function useAgendaReservas() {
             }
 
             if (data) {
-                const nuevaReserva = {
-                    ...(data as ReservaDB),
-                    grupo: (data as Partial<ReservaDB>).grupo ?? params.grupo,
-                }
-                if (!reservas.value.some((r) => r.id === nuevaReserva.id)) {
-                    reservas.value.push(nuevaReserva)
+                const lista = Array.isArray(data) ? data : [data]
+                for (const item of lista) {
+                    const nuevaReserva: ReservaDB = {
+                        ...(item as ReservaDB),
+                        grupo: (item as Partial<ReservaDB>).grupo ?? params.grupo,
+                        voluntario_id: (item as Partial<ReservaDB>).voluntario_id ?? null,
+                    }
+                    if (!reservas.value.some((r) => r.id === nuevaReserva.id)) {
+                        reservas.value.push(nuevaReserva)
+                    }
                 }
             }
             return true
@@ -162,7 +169,14 @@ export function useAgendaReservas() {
             })
 
             if (error) {
-                errorMensaje.value = 'No se pudo liberar el cupo.'
+                const msg = error.message ?? ''
+                if (msg.includes('NO_AUTORIZADO_CANCELAR')) {
+                    errorMensaje.value = 'Solo puedes quitar tus propias reservas.'
+                } else if (msg.includes('VOLUNTARIO_NO_AUTORIZADO')) {
+                    errorMensaje.value = 'Tu usuario no está habilitado como voluntario activo.'
+                } else {
+                    errorMensaje.value = 'No se pudo liberar el cupo.'
+                }
                 return false
             }
 

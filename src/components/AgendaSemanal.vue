@@ -7,6 +7,9 @@ import {
   type Jornada,
   type ReservaDB,
 } from '../composables/useAgendaReservas'
+import { useAuthVoluntario } from '../composables/useAuthVoluntario'
+
+const { voluntario, cerrarSesion } = useAuthVoluntario()
 
 const ireSoloYo = ref(false)
 
@@ -74,7 +77,6 @@ const desplazamientoSemanas = ref(0)
 // Estado del modal de reserva
 const seleccionActiva = ref<{ fechaISO: string; jornada: Jornada } | null>(null)
 const grupoSeleccionado = ref<GrupoReserva>('ambos')
-const nombreVoluntario = ref('')
 const notaVoluntario = ref('')
 const errorModal = ref<string | null>(null)
 
@@ -103,7 +105,7 @@ const diasSemana = computed<DiaAgenda[]>(() => {
   const lunes = new Date(hoy)
   lunes.setDate(hoy.getDate() + diffLunes + desplazamientoSemanas.value * 7)
 
-  const nombresDias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+  const nombresDias = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
   return Array.from({ length: 7 }, (_, i) => {
     const fecha = new Date(lunes)
@@ -154,29 +156,62 @@ function obtenerReservasGrupo(
   )
 }
 
-function obtenerCuposOcupados(fechaISO: string, jornada: Jornada): number {
-  return obtenerReservasTurno(fechaISO, jornada).reduce(
+function obtenerCuposGrupo(
+  fechaISO: string,
+  jornada: Jornada,
+  grupoZona: GrupoZona
+): number {
+  return obtenerReservasGrupo(fechaISO, jornada, grupoZona).reduce(
     (acc, reserva) => acc + (reserva.cupos ?? 1),
     0
   )
 }
 
+function grupoTieneCupo(fechaISO: string, jornada: Jornada, grupo: GrupoReserva): boolean {
+  const cuposArgos = obtenerCuposGrupo(fechaISO, jornada, 'argos')
+  const cuposMosqueteros = obtenerCuposGrupo(fechaISO, jornada, 'mosqueteros')
+
+  if (grupo === 'argos') return cuposArgos < CUPOS_MAXIMOS_POR_TURNO
+  if (grupo === 'mosqueteros') return cuposMosqueteros < CUPOS_MAXIMOS_POR_TURNO
+  return cuposArgos < CUPOS_MAXIMOS_POR_TURNO && cuposMosqueteros < CUPOS_MAXIMOS_POR_TURNO
+}
+
+function jornadaTieneAlgunCupo(fechaISO: string, jornada: Jornada): boolean {
+  return (
+    grupoTieneCupo(fechaISO, jornada, 'argos') ||
+    grupoTieneCupo(fechaISO, jornada, 'mosqueteros')
+  )
+}
+
+function jornadaCompleta(fechaISO: string, jornada: Jornada): boolean {
+  return !jornadaTieneAlgunCupo(fechaISO, jornada)
+}
+
 function abrirFormulario(fechaISO: string, jornada: Jornada) {
-  if (!enLinea.value || obtenerCuposOcupados(fechaISO, jornada) >= CUPOS_MAXIMOS_POR_TURNO) return
+  if (!enLinea.value || jornadaCompleta(fechaISO, jornada)) return
 
-  const argosCubierto = obtenerReservasGrupo(fechaISO, jornada, 'argos').length > 0
-  const mosqueterosCubierto = obtenerReservasGrupo(fechaISO, jornada, 'mosqueteros').length > 0
+  const argosDisponible = grupoTieneCupo(fechaISO, jornada, 'argos')
+  const mosqueterosDisponible = grupoTieneCupo(fechaISO, jornada, 'mosqueteros')
+  const argosCubierto = obtenerCuposGrupo(fechaISO, jornada, 'argos') > 0
+  const mosqueterosCubierto = obtenerCuposGrupo(fechaISO, jornada, 'mosqueteros') > 0
 
-  if (!argosCubierto && mosqueterosCubierto) {
+  if (argosDisponible && !argosCubierto && (mosqueterosCubierto || !mosqueterosDisponible)) {
     grupoSeleccionado.value = 'argos'
-  } else if (argosCubierto && !mosqueterosCubierto) {
+  } else if (
+    mosqueterosDisponible &&
+    !mosqueterosCubierto &&
+    (argosCubierto || !argosDisponible)
+  ) {
     grupoSeleccionado.value = 'mosqueteros'
-  } else {
+  } else if (argosDisponible && mosqueterosDisponible) {
     grupoSeleccionado.value = 'ambos'
+  } else if (argosDisponible) {
+    grupoSeleccionado.value = 'argos'
+  } else {
+    grupoSeleccionado.value = 'mosqueteros'
   }
 
   errorModal.value = null
-  nombreVoluntario.value = ''
   notaVoluntario.value = ''
   ireSoloYo.value = false
   seleccionActiva.value = { fechaISO, jornada }
@@ -188,8 +223,13 @@ function cerrarModal() {
   errorModal.value = null
 }
 
+function puedeCancelar(reserva: ReservaDB): boolean {
+  if (!voluntario.value) return false
+  return voluntario.value.rol === 'admin' || reserva.voluntario_id === voluntario.value.id
+}
+
 async function confirmarReserva() {
-  if (!seleccionActiva.value || !nombreVoluntario.value.trim() || guardando.value) return
+  if (!seleccionActiva.value || guardando.value) return
 
   if (!enLinea.value) {
     errorModal.value = 'Sin conexión a internet. Conéctate para registrar tu reserva.'
@@ -199,11 +239,15 @@ async function confirmarReserva() {
   errorModal.value = null
   const { fechaISO, jornada } = seleccionActiva.value
 
+  if (!grupoTieneCupo(fechaISO, jornada, grupoSeleccionado.value)) {
+    errorModal.value = 'El grupo seleccionado ya no tiene cupos disponibles.'
+    return
+  }
+
   const ok = await reservarCupo({
     fecha: fechaISO,
     jornada,
     grupo: grupoSeleccionado.value,
-    nombre: nombreVoluntario.value.trim(),
     nota: notaVoluntario.value.trim() || undefined,
     maxCupos: CUPOS_MAXIMOS_POR_TURNO,
     bloquearJornada: ireSoloYo.value,
@@ -213,18 +257,24 @@ async function confirmarReserva() {
     const mensajeErrorReserva = errorMensaje.value
     // Refrescamos por si otro voluntario llenó el cupo justo antes
     await refrescarSemanaActual()
+    if (!grupoTieneCupo(fechaISO, jornada, grupoSeleccionado.value)) {
+      if (grupoTieneCupo(fechaISO, jornada, 'argos')) {
+        grupoSeleccionado.value = 'argos'
+      } else if (grupoTieneCupo(fechaISO, jornada, 'mosqueteros')) {
+        grupoSeleccionado.value = 'mosqueteros'
+      }
+    }
     errorModal.value =
       mensajeErrorReserva ?? 'No se pudo completar la reserva. Revisa los cupos disponibles.'
     return
   }
 
   seleccionActiva.value = null
-  nombreVoluntario.value = ''
   notaVoluntario.value = ''
 }
 
 function solicitarCancelacion(reserva: ReservaDB) {
-  if (!enLinea.value || cancelandoId.value) return
+  if (!enLinea.value || cancelandoId.value || !puedeCancelar(reserva)) return
   errorCancelacionModal.value = null
   reservaPorCancelar.value = reserva
 }
@@ -283,63 +333,86 @@ onUnmounted(() => {
 
 <template>
   <section class="mx-auto max-w-6xl p-4 sm:p-6">
-    <!-- Encabezado y controles de navegación semanal -->
-    <header class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div class="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-arena shadow-2xs ring-1 ring-espresso/10"
-        >
-          <svg viewBox="0 0 32 32" class="h-6 w-6">
-            <circle cx="9.5" cy="11.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="14.2" cy="8.2" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="19.6" cy="8.6" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="23.5" cy="12.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <path
-              d="M16 14.2c-3.8 0-6.5 3-6.5 6.1 0 2.1 1.4 3.5 3.4 3.5 1.1 0 2-.4 3.1-.4s2 .4 3.1.4c2 0 3.4-1.4 3.4-3.5 0-3.1-2.7-6.1-6.5-6.1Z"
-              fill="#a86b56"
-              stroke="#4a2519"
-              stroke-width="1.8"
-            />
-          </svg>
-        </span>
-        <div>
-          <h1 class="text-2xl font-bold text-espresso">
-            Agenda Semanal · Perritos Comunitarios
-          </h1>
-          <p class="text-sm text-cacao">
-            Semana del <span class="font-semibold text-espresso">{{ rangoSemanaTexto }}</span>
-            · Máximo {{ CUPOS_MAXIMOS_POR_TURNO }} voluntarios por jornada (Argos y Mosqueteros).
-            <span v-if="cargando" class="ml-2 font-medium text-canela">Actualizando...</span>
-          </p>
+    <!-- Encabezado, sesión de voluntario y controles de navegación semanal -->
+    <header class="mb-6 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6d8cc] bg-crema-calida px-3.5 py-2 shadow-2xs">
+        <div class="flex items-center gap-2 text-xs">
+          <span aria-hidden="true">&#128062;</span>
+          <span class="font-semibold text-espresso">{{ voluntario?.nombre }}</span>
+          <span
+            v-if="voluntario?.rol === 'admin'"
+            class="rounded-full bg-arena px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-espresso"
+          >
+            Admin
+          </span>
         </div>
+
+        <button
+          type="button"
+          class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema px-2.5 py-1 text-xs font-medium text-cacao hover:bg-canela-suave hover:text-espresso"
+          @click="cerrarSesion"
+        >
+          Cerrar sesión
+        </button>
       </div>
 
-      <div class="flex items-center gap-2 self-start sm:self-auto">
-        <button
-          type="button"
-          class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave"
-          @click="desplazamientoSemanas--"
-        >
-          ← Anterior
-        </button>
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-arena shadow-2xs ring-1 ring-espresso/10"
+          >
+            <svg viewBox="0 0 32 32" class="h-6 w-6">
+              <circle cx="9.5" cy="11.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
+              <circle cx="14.2" cy="8.2" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
+              <circle cx="19.6" cy="8.6" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
+              <circle cx="23.5" cy="12.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
+              <path
+                d="M16 14.2c-3.8 0-6.5 3-6.5 6.1 0 2.1 1.4 3.5 3.4 3.5 1.1 0 2-.4 3.1-.4s2 .4 3.1.4c2 0 3.4-1.4 3.4-3.5 0-3.1-2.7-6.1-6.5-6.1Z"
+                fill="#a86b56"
+                stroke="#4a2519"
+                stroke-width="1.8"
+              />
+            </svg>
+          </span>
+          <div>
+            <h1 class="text-2xl font-bold text-espresso">
+              Agenda Semanal · Perritos Comunitarios
+            </h1>
+            <p class="text-sm text-cacao">
+              Semana del <span class="font-semibold text-espresso">{{ rangoSemanaTexto }}</span>
+              · Máximo {{ CUPOS_MAXIMOS_POR_TURNO }} cupos por grupo (Argos y Mosqueteros) en cada jornada.
+              <span v-if="cargando" class="ml-2 font-medium text-canela">Actualizando...</span>
+            </p>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave disabled:cursor-not-allowed disabled:opacity-40"
-          :disabled="desplazamientoSemanas === 0"
-          @click="desplazamientoSemanas = 0"
-        >
-          Hoy
-        </button>
+        <div class="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave"
+            @click="desplazamientoSemanas--"
+          >
+            ← Anterior
+          </button>
 
-        <button
-          type="button"
-          class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave"
-          @click="desplazamientoSemanas++"
-        >
-          Siguiente →
-        </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="desplazamientoSemanas === 0"
+            @click="desplazamientoSemanas = 0"
+          >
+            Hoy
+          </button>
+
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave"
+            @click="desplazamientoSemanas++"
+          >
+            Siguiente →
+          </button>
+        </div>
       </div>
     </header>
 
@@ -359,12 +432,12 @@ onUnmounted(() => {
       {{ errorMensaje }}
     </div>
 
-    <!-- Grilla semanal: 1 columna en móvil, 7 en escritorio -->
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
-      <div
+    <!-- Agenda semanal en filas por día (2 columnas AM / PM) -->
+    <div class="space-y-3">
+      <article
         v-for="dia in diasSemana"
         :key="dia.fechaISO"
-        class="flex flex-col rounded-xl border p-3 transition"
+        class="flex flex-col gap-3 rounded-xl border p-3.5 transition sm:p-4 lg:flex-row lg:items-stretch lg:gap-4"
         :class="[
           dia.esHoy
             ? 'border-canela bg-crema-calida ring-2 ring-canela/20 shadow-sm'
@@ -373,123 +446,135 @@ onUnmounted(() => {
         ]"
       >
         <!-- Cabecera del día -->
-        <div class="mb-3 border-b border-[#efe4da] pb-2 text-center">
-          <div class="flex items-center justify-center gap-1.5">
+        <div
+          class="flex items-center justify-between border-b border-[#efe4da] pb-2.5 lg:w-32 lg:shrink-0 lg:flex-col lg:items-start lg:justify-center lg:border-r lg:border-b-0 lg:pr-4 lg:pb-0"
+        >
+          <div class="flex items-center gap-2 lg:flex-col lg:items-start lg:gap-1">
             <span
-              class="text-xs font-semibold uppercase tracking-wide"
-              :class="dia.esHoy ? 'text-canela' : 'text-cacao/75'"
+              class="text-xs font-bold uppercase tracking-wide"
+              :class="dia.esHoy ? 'text-canela' : 'text-cacao'"
             >
               {{ dia.etiquetaCorto }}
             </span>
-            <span
-              v-if="dia.esHoy"
-              class="rounded-full bg-canela px-1.5 py-0.5 text-[10px] font-bold text-white"
-            >
-              HOY
-            </span>
+            <div class="text-lg font-bold text-espresso leading-tight">
+              {{ dia.numeroDia }}
+            </div>
           </div>
-          <div class="mt-0.5 text-base font-bold text-espresso">
-            {{ dia.numeroDia }}
-          </div>
+          <span
+            v-if="dia.esHoy"
+            class="rounded-full bg-canela px-2 py-0.5 text-[10px] font-bold tracking-wide text-white lg:mt-1.5"
+          >
+            HOY
+          </span>
         </div>
 
-        <!-- Bloques AM / PM -->
-        <div class="flex flex-1 flex-col gap-2.5">
+        <!-- Bloques AM / PM lado a lado -->
+        <div class="grid flex-1 grid-cols-1 gap-3 md:grid-cols-2">
           <div
             v-for="jornada in (['AM', 'PM'] as Jornada[])"
             :key="jornada"
-            class="flex flex-1 flex-col justify-between rounded-lg border p-2.5 transition"
+            class="flex flex-col justify-between rounded-lg border p-3 transition"
             :class="
-              obtenerCuposOcupados(dia.fechaISO, jornada) >= CUPOS_MAXIMOS_POR_TURNO
+              jornadaCompleta(dia.fechaISO, jornada)
                 ? 'border-[#e3be7c] bg-arena-suave'
                 : 'border-[#e5c9ba] bg-canela-suave/70'
             "
           >
             <div>
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-xs font-bold text-espresso">
-                  {{ CONFIG_JORNADAS[jornada].titulo }}
-                </span>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span class="text-sm font-bold text-espresso">
+                    {{ CONFIG_JORNADAS[jornada].titulo }}
+                  </span>
+                  <span class="text-xs text-cacao">
+                    {{ CONFIG_JORNADAS[jornada].horario }}
+                  </span>
+                </div>
                 <span
-                  class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  class="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
                   :class="
-                    obtenerCuposOcupados(dia.fechaISO, jornada) >= CUPOS_MAXIMOS_POR_TURNO
+                    jornadaCompleta(dia.fechaISO, jornada)
                       ? 'bg-almohadilla text-white'
                       : 'bg-[#ebd5c8] text-espresso'
                   "
                 >
-                  {{ obtenerCuposOcupados(dia.fechaISO, jornada) }}/{{ CUPOS_MAXIMOS_POR_TURNO }}
+                  {{ jornadaCompleta(dia.fechaISO, jornada) ? 'Completo' : 'Disponible' }}
                 </span>
               </div>
 
-              <p class="mt-0.5 text-[11px] text-cacao">
-                {{ CONFIG_JORNADAS[jornada].horario }}
-              </p>
-
-              <!-- Sub-bloques por grupo: Argos y Mosqueteros -->
+              <!-- Sub-bloques por grupo: Argos y Mosqueteros lado a lado -->
               <div
                 v-if="!dia.esPasado || obtenerReservasTurno(dia.fechaISO, jornada).length > 0"
-                class="mt-2 space-y-2"
+                class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
               >
                 <div
                   v-for="zona in GRUPOS_ZONAS"
                   :key="zona.id"
-                  class="rounded-md border border-[#eadbd0] bg-crema-calida/75 p-1.5"
+                  class="rounded-md border p-2"
+                  :class="
+                    obtenerCuposGrupo(dia.fechaISO, jornada, zona.id) >= CUPOS_MAXIMOS_POR_TURNO
+                      ? 'border-[#e3be7c] bg-arena-suave/70'
+                      : 'border-[#eadbd0] bg-crema-calida/80'
+                  "
                 >
-                  <div class="flex items-center justify-between gap-1">
-                    <span class="text-[11px] font-bold text-espresso">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-espresso">
                       {{ zona.nombre }}
                     </span>
                     <span
-                      class="text-[10px] font-medium"
+                      class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                       :class="
-                        obtenerReservasGrupo(dia.fechaISO, jornada, zona.id).length > 0
-                          ? 'text-canela'
-                          : 'text-cacao/70'
+                        obtenerCuposGrupo(dia.fechaISO, jornada, zona.id) >= CUPOS_MAXIMOS_POR_TURNO
+                          ? 'bg-almohadilla text-white'
+                          : 'bg-[#ebd5c8] text-espresso'
                       "
                     >
-                      {{
-                        obtenerReservasGrupo(dia.fechaISO, jornada, zona.id).length > 0
-                          ? 'Cubierto'
-                          : 'Sin asignar'
-                      }}
+                      {{ obtenerCuposGrupo(dia.fechaISO, jornada, zona.id) }}/{{ CUPOS_MAXIMOS_POR_TURNO }}
                     </span>
                   </div>
 
+                  <p
+                    v-if="obtenerReservasGrupo(dia.fechaISO, jornada, zona.id).length === 0"
+                    class="mt-1.5 text-[11px] text-cacao/70"
+                  >
+                    Sin asignar
+                  </p>
+
                   <ul
-                    v-if="obtenerReservasGrupo(dia.fechaISO, jornada, zona.id).length > 0"
-                    class="mt-1.5 space-y-1"
+                    v-else
+                    class="mt-1.5 space-y-1.5"
                   >
                     <li
                       v-for="reserva in obtenerReservasGrupo(dia.fechaISO, jornada, zona.id)"
                       :key="`${zona.id}-${reserva.id}`"
-                      class="rounded bg-crema-calida px-1.5 py-1 text-xs shadow-2xs ring-1 ring-[#e4d5c7]"
+                      class="rounded bg-crema-calida px-2 py-1.5 text-xs shadow-2xs ring-1 ring-[#e4d5c7]"
                     >
-                      <div class="flex items-center justify-between gap-1">
-                        <div class="flex min-w-0 items-center gap-1">
-                          <span class="truncate font-medium text-espresso">
+                      <div class="flex items-center justify-between gap-1.5">
+                        <div class="flex min-w-0 items-center gap-1.5">
+                          <span aria-hidden="true" class="shrink-0">&#128062;</span>
+                          <span class="truncate font-semibold text-espresso">
                             {{ reserva.nombre_voluntario }}
                           </span>
                           <span
                             v-if="reserva.grupo === 'ambos'"
-                            class="shrink-0 rounded bg-arena px-1 py-0.2 text-[9px] font-semibold text-espresso"
+                            class="shrink-0 rounded bg-arena px-1.5 py-0.5 text-[10px] font-semibold text-espresso"
                             title="Visita ambos grupos (Argos y Mosqueteros)"
                           >
                             Ambos
                           </span>
                         </div>
                         <button
-                          v-if="!dia.esPasado"
+                          v-if="!dia.esPasado && puedeCancelar(reserva)"
                           type="button"
                           :title="enLinea ? 'Quitar reserva' : 'Sin conexión a internet'"
                           :disabled="!enLinea || cancelandoId !== null"
-                          class="shrink-0 cursor-pointer text-[11px] font-semibold text-rose-700 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-40"
+                          class="shrink-0 cursor-pointer text-xs font-semibold text-rose-700 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-40"
                           @click="solicitarCancelacion(reserva)"
                         >
                           {{ cancelandoId === reserva.id ? '…' : '✕' }}
                         </button>
                       </div>
-                      <p v-if="reserva.nota" class="mt-0.5 truncate text-[10px] text-cacao">
+                      <p v-if="reserva.nota" class="mt-0.5 break-words text-[11px] text-cacao">
                         {{ reserva.nota }}
                       </p>
                     </li>
@@ -499,14 +584,14 @@ onUnmounted(() => {
             </div>
 
             <!-- Botón para tomar cupo si aún hay espacio y no es un día pasado -->
-            <div class="mt-2.5">
+            <div class="mt-3">
               <button
                 v-if="
                   !dia.esPasado &&
-                  obtenerCuposOcupados(dia.fechaISO, jornada) < CUPOS_MAXIMOS_POR_TURNO
+                  jornadaTieneAlgunCupo(dia.fechaISO, jornada)
                 "
                 type="button"
-                class="w-full cursor-pointer rounded-md bg-canela px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-canela-oscuro disabled:cursor-not-allowed disabled:opacity-50"
+                class="w-full cursor-pointer whitespace-nowrap rounded-md bg-canela px-3 py-1.5 text-xs font-semibold text-white hover:bg-canela-oscuro disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="cargando || !enLinea"
                 :title="!enLinea ? 'Sin conexión a internet' : undefined"
                 @click="abrirFormulario(dia.fechaISO, jornada)"
@@ -516,14 +601,14 @@ onUnmounted(() => {
 
               <p
                 v-else-if="dia.esPasado && obtenerReservasTurno(dia.fechaISO, jornada).length === 0"
-                class="text-center text-[11px] text-cacao/70"
+                class="text-center text-xs text-cacao/70"
               >
                 Sin registros
               </p>
             </div>
           </div>
         </div>
-      </div>
+      </article>
     </div>
 
     <!-- Modal de reserva -->
@@ -561,8 +646,8 @@ onUnmounted(() => {
                 v-for="opcion in OPCIONES_GRUPO"
                 :key="opcion.id"
                 type="button"
-                :disabled="guardando"
-                class="cursor-pointer rounded-lg border px-2 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="guardando || !grupoTieneCupo(seleccionActiva.fechaISO, seleccionActiva.jornada, opcion.id)"
+                class="cursor-pointer rounded-lg border px-2 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
                 :class="
                   grupoSeleccionado === opcion.id
                     ? 'border-canela bg-canela text-white shadow-2xs'
@@ -570,21 +655,36 @@ onUnmounted(() => {
                 "
                 @click="grupoSeleccionado = opcion.id"
               >
-                {{ opcion.etiqueta }}
+                <span class="inline-flex items-center justify-center gap-1">
+                  <svg
+                    v-if="grupoSeleccionado === opcion.id"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    class="h-3.5 w-3.5 shrink-0 fill-current"
+                  >
+                    <circle cx="6.5" cy="9.5" r="2" />
+                    <circle cx="10.2" cy="6.5" r="1.9" />
+                    <circle cx="14.2" cy="6.8" r="1.9" />
+                    <circle cx="17.5" cy="10" r="2" />
+                    <path
+                      d="M12 11.4c-2.8 0-4.9 2.2-4.9 4.5 0 1.6 1.1 2.6 2.6 2.6.8 0 1.5-.3 2.3-.3s1.5.3 2.3.3c1.5 0 2.6-1 2.6-2.6 0-2.3-2.1-4.5-4.9-4.5Z"
+                    />
+                  </svg>
+                  <span>{{ opcion.etiqueta }}</span>
+                </span>
+                <span
+                  v-if="!grupoTieneCupo(seleccionActiva.fechaISO, seleccionActiva.jornada, opcion.id)"
+                  class="block text-[10px] font-normal"
+                >
+                  Completo
+                </span>
               </button>
             </div>
           </div>
 
-          <div>
-            <label class="block text-xs font-medium text-espresso">Tu nombre *</label>
-            <input
-              v-model="nombreVoluntario"
-              type="text"
-              placeholder="Ej. Elías Meza"
-              :disabled="guardando"
-              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
-              @keyup.enter="confirmarReserva"
-            />
+          <div class="rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2 text-xs">
+            <span class="text-cacao">Voluntario:</span>
+            <span class="ml-1 font-semibold text-espresso">&#128062; {{ voluntario?.nombre }}</span>
           </div>
 
           <div>
@@ -609,7 +709,11 @@ onUnmounted(() => {
               Iré solo yo
             </p>
             <p class="text-[11px] text-cacao">
-              Llena los cupos restantes y deja bloqueada la jornada.
+              {{
+                grupoSeleccionado === 'ambos'
+                  ? 'Llena los cupos restantes de ambos grupos y los deja bloqueados.'
+                  : 'Llena los cupos restantes de este grupo y lo deja bloqueado.'
+              }}
             </p>
           </div>
 
@@ -641,7 +745,11 @@ onUnmounted(() => {
           <button
             type="button"
             class="cursor-pointer rounded-lg bg-canela px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-canela-oscuro disabled:cursor-not-allowed disabled:opacity-50"
-            :disabled="!nombreVoluntario.trim() || guardando || !enLinea"
+            :disabled="
+              guardando ||
+              !enLinea ||
+              !grupoTieneCupo(seleccionActiva.fechaISO, seleccionActiva.jornada, grupoSeleccionado)
+            "
             @click="confirmarReserva"
           >
             {{ guardando ? 'Guardando...' : 'Confirmar cupo' }}
