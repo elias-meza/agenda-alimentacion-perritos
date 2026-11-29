@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useAuthVoluntario } from '../composables/useAuthVoluntario'
+import tobyBienvenidaImg from '../assets/dogs/Toby_3.webp'
 
 const { iniciandoSesion, errorAuth, iniciarSesion } = useAuthVoluntario()
 
@@ -31,27 +32,19 @@ onUnmounted(() => {
 
 <template>
   <section class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-4 sm:p-6">
-    <div class="rounded-2xl border border-[#e6d8cc] bg-crema-calida p-6 shadow-sm sm:p-7">
-      <div class="flex flex-col items-center text-center">
-        <span
-          aria-hidden="true"
-          class="flex h-14 w-14 items-center justify-center rounded-full bg-arena shadow-2xs ring-1 ring-espresso/10"
-        >
-          <svg viewBox="0 0 32 32" class="h-8 w-8">
-            <circle cx="9.5" cy="11.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="14.2" cy="8.2" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="19.6" cy="8.6" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <circle cx="23.5" cy="12.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
-            <path
-              d="M16 14.2c-3.8 0-6.5 3-6.5 6.1 0 2.1 1.4 3.5 3.4 3.5 1.1 0 2-.4 3.1-.4s2 .4 3.1.4c2 0 3.4-1.4 3.4-3.5 0-3.1-2.7-6.1-6.5-6.1Z"
-              fill="#a86b56"
-              stroke="#4a2519"
-              stroke-width="1.8"
-            />
-          </svg>
-        </span>
+    <div class="overflow-hidden rounded-2xl border border-[#e6d8cc] bg-crema-calida p-6 shadow-sm sm:p-7">
+      <div class="-mx-6 -mt-6 mb-5 border-b border-[#efe4da] bg-gradient-to-b from-arena-suave to-crema-calida px-6 pt-5 sm:-mx-7 sm:-mt-7">
+        <div class="flex flex-col items-center text-center">
+          <img
+            :src="tobyBienvenidaImg"
+            alt="Toby esperando con su plato de alimento"
+            class="h-36 w-auto object-contain object-bottom drop-shadow-xs sm:h-40"
+          />
+        </div>
+      </div>
 
-        <h1 class="mt-3 text-xl font-bold text-espresso">
+      <div class="flex flex-col items-center text-center">
+        <h1 class="text-xl font-bold text-espresso">
           Agenda Perritos Comunitarios
         </h1>
         <p class="mt-1 text-xs text-cacao">

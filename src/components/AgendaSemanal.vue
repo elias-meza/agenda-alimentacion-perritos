@@ -8,6 +8,13 @@ import {
   type ReservaDB,
 } from '../composables/useAgendaReservas'
 import { useAuthVoluntario } from '../composables/useAuthVoluntario'
+import argosImg from '../assets/dogs/Argos.webp'
+import celesteImg from '../assets/dogs/Celeste.webp'
+import coquetaImg from '../assets/dogs/Coqueta.webp'
+import coqueta2Img from '../assets/dogs/Coqueta_2.webp'
+import murcyImg from '../assets/dogs/Murcy.webp'
+import tobyImg from '../assets/dogs/Toby.webp'
+import toby2Img from '../assets/dogs/Toby_2.webp'
 
 const { voluntario, cerrarSesion } = useAuthVoluntario()
 
@@ -19,7 +26,21 @@ interface DiaAgenda {
   numeroDia: string
   esHoy: boolean
   esPasado: boolean
+  perrito: {
+    nombre: string
+    imagen: string
+  }
 }
+
+const PERRITOS_POR_DIA: { nombre: string; imagen: string }[] = [
+  { nombre: 'Argos', imagen: argosImg },
+  { nombre: 'Celeste', imagen: celesteImg },
+  { nombre: 'Coqueta', imagen: coquetaImg },
+  { nombre: 'Murcy', imagen: murcyImg },
+  { nombre: 'Toby', imagen: tobyImg },
+  { nombre: 'Coqueta', imagen: coqueta2Img },
+  { nombre: 'Toby', imagen: toby2Img },
+]
 
 // Reglas configurables de la agenda
 const CUPOS_MAXIMOS_POR_TURNO = 2
@@ -118,6 +139,7 @@ const diasSemana = computed<DiaAgenda[]>(() => {
       numeroDia: `${String(fecha.getDate()).padStart(2, '0')}/${String(fecha.getMonth() + 1).padStart(2, '0')}`,
       esHoy: iso === hoyISO.value,
       esPasado: fecha < hoy,
+      perrito: PERRITOS_POR_DIA[i],
     }
   })
 })
@@ -437,7 +459,7 @@ onUnmounted(() => {
       <article
         v-for="dia in diasSemana"
         :key="dia.fechaISO"
-        class="flex flex-col gap-3 rounded-xl border p-3.5 transition sm:p-4 lg:flex-row lg:items-stretch lg:gap-4"
+        class="group flex flex-col gap-3 rounded-xl border p-3.5 transition sm:p-4 lg:flex-row lg:items-stretch lg:gap-4"
         :class="[
           dia.esHoy
             ? 'border-canela bg-crema-calida ring-2 ring-canela/20 shadow-sm'
@@ -445,27 +467,71 @@ onUnmounted(() => {
           dia.esPasado && !dia.esHoy ? 'opacity-75' : '',
         ]"
       >
-        <!-- Cabecera del día -->
+        <!-- Cabecera del día con perrito tipo sticker en la zona inferior -->
         <div
-          class="flex items-center justify-between border-b border-[#efe4da] pb-2.5 lg:w-32 lg:shrink-0 lg:flex-col lg:items-start lg:justify-center lg:border-r lg:border-b-0 lg:pr-4 lg:pb-0"
+          class="relative flex items-center justify-between border-b border-[#efe4da] pb-2.5 lg:w-36 lg:shrink-0 lg:flex-col lg:items-start lg:justify-between lg:border-r lg:border-b-0 lg:pr-4 lg:pb-0"
         >
-          <div class="flex items-center gap-2 lg:flex-col lg:items-start lg:gap-1">
+          <div class="relative z-10 flex items-center gap-2 lg:flex-col lg:items-start lg:gap-1">
             <span
               class="text-xs font-bold uppercase tracking-wide"
               :class="dia.esHoy ? 'text-canela' : 'text-cacao'"
             >
               {{ dia.etiquetaCorto }}
             </span>
-            <div class="text-lg font-bold text-espresso leading-tight">
+            <div class="text-lg font-bold leading-tight text-espresso">
               {{ dia.numeroDia }}
             </div>
+            <span
+              v-if="dia.esHoy"
+              class="rounded-full bg-canela px-2 py-0.5 text-[10px] font-bold tracking-wide text-white lg:mt-1"
+            >
+              HOY
+            </span>
           </div>
-          <span
-            v-if="dia.esHoy"
-            class="rounded-full bg-canela px-2 py-0.5 text-[10px] font-bold tracking-wide text-white lg:mt-1.5"
-          >
-            HOY
-          </span>
+
+          <!-- Perrito móvil (compacto a la derecha) -->
+          <div class="flex items-center gap-1.5 lg:hidden">
+            <span class="inline-flex items-center gap-1 text-[10px] font-medium text-cacao/75">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-current">
+                <circle cx="6.5" cy="9.5" r="2" />
+                <circle cx="10.2" cy="6.5" r="1.9" />
+                <circle cx="14.2" cy="6.8" r="1.9" />
+                <circle cx="17.5" cy="10" r="2" />
+                <path
+                  d="M12 11.4c-2.8 0-4.9 2.2-4.9 4.5 0 1.6 1.1 2.6 2.6 2.6.8 0 1.5-.3 2.3-.3s1.5.3 2.3.3c1.5 0 2.6-1 2.6-2.6 0-2.3-2.1-4.5-4.9-4.5Z"
+                />
+              </svg>
+              <span>{{ dia.perrito.nombre }}</span>
+            </span>
+            <img
+              :src="dia.perrito.imagen"
+              :alt="dia.perrito.nombre"
+              loading="lazy"
+              class="h-11 w-11 object-contain object-bottom opacity-75"
+            />
+          </div>
+
+          <!-- Perrito escritorio (asomándose abajo en el espacio libre) -->
+          <div class="pointer-events-none relative mt-2 hidden w-full select-none flex-col items-end lg:flex">
+            <img
+              :src="dia.perrito.imagen"
+              :alt="dia.perrito.nombre"
+              loading="lazy"
+              class="h-24 w-full object-contain object-bottom opacity-55 transition-opacity duration-200 group-hover:opacity-80"
+            />
+            <span class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium tracking-wide text-cacao/75">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-current">
+                <circle cx="6.5" cy="9.5" r="2" />
+                <circle cx="10.2" cy="6.5" r="1.9" />
+                <circle cx="14.2" cy="6.8" r="1.9" />
+                <circle cx="17.5" cy="10" r="2" />
+                <path
+                  d="M12 11.4c-2.8 0-4.9 2.2-4.9 4.5 0 1.6 1.1 2.6 2.6 2.6.8 0 1.5-.3 2.3-.3s1.5.3 2.3.3c1.5 0 2.6-1 2.6-2.6 0-2.3-2.1-4.5-4.9-4.5Z"
+                />
+              </svg>
+              <span>{{ dia.perrito.nombre }}</span>
+            </span>
+          </div>
         </div>
 
         <!-- Bloques AM / PM lado a lado -->
