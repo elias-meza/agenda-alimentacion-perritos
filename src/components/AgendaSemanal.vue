@@ -9,7 +9,7 @@ import {
 } from '../composables/useAgendaReservas'
 import { useAuthVoluntario } from '../composables/useAuthVoluntario'
 import argosImg from '../assets/dogs/Argos.webp'
-import celesteImg from '../assets/dogs/Celeste.webp'
+import celesteImg from '../assets/dogs/Celeste_2.webp'
 import coquetaImg from '../assets/dogs/Coqueta.webp'
 import coqueta2Img from '../assets/dogs/Coqueta_2.webp'
 import murcyImg from '../assets/dogs/Murcy.webp'
@@ -399,7 +399,7 @@ onUnmounted(() => {
           </span>
           <div>
             <h1 class="text-2xl font-bold text-espresso">
-              Agenda Semanal · Perritos Comunitarios
+              Agenda Semanal
             </h1>
             <p class="text-sm text-cacao">
               Semana del <span class="font-semibold text-espresso">{{ rangoSemanaTexto }}</span>

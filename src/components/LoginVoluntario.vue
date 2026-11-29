@@ -46,10 +46,10 @@ onUnmounted(() => {
 
       <div class="flex flex-col items-center text-center">
         <h1 class="text-xl font-bold text-espresso">
-          Agenda Perritos Comunitarios
+          Turno perruno
         </h1>
         <p class="mt-1 text-xs text-cacao">
-          Ingresa con tu cuenta de voluntario registrado para tomar o consultar jornadas.
+          Agenda perritos comunitarios, ingresa con tu cuenta de voluntario registrado para tomar o consultar turnos.
         </p>
       </div>
 
