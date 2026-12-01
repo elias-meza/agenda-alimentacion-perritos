@@ -21,6 +21,9 @@ create unique index if not exists idx_voluntarios_email_lower
 
 alter table public.voluntarios enable row level security;
 
+revoke all on table public.voluntarios from public, anon;
+grant select, insert, update on table public.voluntarios to authenticated;
+
 -- Funciones auxiliares SECURITY DEFINER para evitar recursion en RLS
 create or replace function public.voluntario_actual_id()
 returns uuid
@@ -51,12 +54,64 @@ as $$
   );
 $$;
 
+create or replace function public.es_admin_activo()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.voluntarios v
+     where v.auth_user_id = auth.uid()
+       and v.activo = true
+       and v.rol = 'admin'
+  );
+$$;
+
 drop policy if exists "Voluntario lee su propio perfil" on public.voluntarios;
 create policy "Voluntario lee su propio perfil"
   on public.voluntarios
   for select
   to authenticated
   using (auth_user_id = auth.uid() and activo = true);
+
+drop policy if exists "Admin lee todos los voluntarios" on public.voluntarios;
+create policy "Admin lee todos los voluntarios"
+  on public.voluntarios
+  for select
+  to authenticated
+  using (public.es_admin_activo());
+
+drop policy if exists "Admin crea voluntarios" on public.voluntarios;
+create policy "Admin crea voluntarios"
+  on public.voluntarios
+  for insert
+  to authenticated
+  with check (public.es_admin_activo());
+
+drop policy if exists "Admin actualiza voluntarios" on public.voluntarios;
+create policy "Admin actualiza voluntarios"
+  on public.voluntarios
+  for update
+  to authenticated
+  using (public.es_admin_activo())
+  with check (
+    public.es_admin_activo()
+    and (
+      id <> public.voluntario_actual_id()
+      or (activo = true and rol = 'admin')
+    )
+  );
+
+revoke all on function public.voluntario_actual_id() from public, anon;
+revoke all on function public.es_voluntario_activo() from public, anon;
+revoke all on function public.es_admin_activo() from public, anon;
+
+grant execute on function public.voluntario_actual_id() to authenticated;
+grant execute on function public.es_voluntario_activo() to authenticated;
+grant execute on function public.es_admin_activo() to authenticated;
 
 -- Obtiene el perfil del voluntario autenticado y vincula auth_user_id en su primer ingreso
 -- si el administrador registro previamente su email en public.voluntarios.
@@ -112,6 +167,7 @@ create table if not exists public.reservas (
   jornada text not null check (jornada in ('AM', 'PM')),
   grupo text not null default 'ambos' check (grupo in ('argos', 'mosqueteros', 'ambos')),
   voluntario_id uuid null references public.voluntarios(id) on delete set null,
+  asignado_por_id uuid null references public.voluntarios(id) on delete set null,
   nombre_voluntario text not null check (char_length(trim(nombre_voluntario)) > 0),
   nota text null,
   cupos integer not null default 1 check (cupos in (1, 2)),
@@ -126,6 +182,9 @@ alter table public.reservas
 
 alter table public.reservas
   add column if not exists voluntario_id uuid null references public.voluntarios(id) on delete set null;
+
+alter table public.reservas
+  add column if not exists asignado_por_id uuid null references public.voluntarios(id) on delete set null;
 
 alter table public.reservas
   drop constraint if exists reservas_grupo_check;
@@ -145,6 +204,9 @@ create index if not exists idx_reservas_voluntario_id
 -- RLS en reservas: solo voluntarios autenticados y activos pueden leer; escrituras solo via RPC
 alter table public.reservas enable row level security;
 
+revoke all on table public.reservas from public, anon;
+grant select on table public.reservas to authenticated;
+
 drop policy if exists "Lectura publica de reservas confirmadas" on public.reservas;
 drop policy if exists "Lectura de reservas confirmadas para voluntarios activos" on public.reservas;
 create policy "Lectura de reservas confirmadas para voluntarios activos"
@@ -158,7 +220,7 @@ create policy "Lectura de reservas confirmadas para voluntarios activos"
 -- ============================================================================
 drop function if exists public.crear_reserva_segura(date, text, text, text, integer, boolean);
 drop function if exists public.crear_reserva_segura(date, text, text, text, integer, boolean, text);
-drop function if exists public.crear_reserva_segura(date, text, text, text, integer, boolean);
+drop function if exists public.crear_reserva_segura(date, text, text, text, integer, boolean, uuid);
 
 create or replace function public.crear_reserva_segura(
   p_fecha date,
@@ -166,7 +228,8 @@ create or replace function public.crear_reserva_segura(
   p_grupo text default 'ambos',
   p_nota text default null,
   p_max_cupos integer default 2,
-  p_bloquear_jornada boolean default false
+  p_bloquear_jornada boolean default false,
+  p_voluntario_id uuid default null
 )
 returns setof public.reservas
 language plpgsql
@@ -176,6 +239,8 @@ as $$
 declare
   v_max_cupos constant integer := 2;
   v_voluntario public.voluntarios;
+  v_objetivo public.voluntarios;
+  v_nota_limpia text;
   v_cupos_argos integer;
   v_cupos_mosqueteros integer;
   v_cupos_solicitados integer;
@@ -186,6 +251,25 @@ begin
     raise exception 'VOLUNTARIO_NO_AUTORIZADO';
   end if;
 
+  if p_voluntario_id is null or p_voluntario_id = v_voluntario.id then
+    v_objetivo := v_voluntario;
+  else
+    if v_voluntario.rol <> 'admin' then
+      raise exception 'NO_AUTORIZADO_ASIGNAR';
+    end if;
+
+    select *
+      into v_objetivo
+      from public.voluntarios
+     where id = p_voluntario_id
+       and activo = true
+     limit 1;
+
+    if not found then
+      raise exception 'VOLUNTARIO_DESTINO_INVALIDO';
+    end if;
+  end if;
+
   if p_jornada not in ('AM', 'PM') then
     raise exception 'JORNADA_INVALIDA';
   end if;
@@ -193,6 +277,8 @@ begin
   if p_grupo not in ('argos', 'mosqueteros', 'ambos') then
     raise exception 'GRUPO_INVALIDO';
   end if;
+
+  v_nota_limpia := nullif(trim(coalesce(p_nota, '')), '');
 
   -- Serializa reservas simultaneas para la misma fecha y jornada
   perform pg_advisory_xact_lock(hashtext(p_fecha::text || '|' || p_jornada));
@@ -215,14 +301,15 @@ begin
       else 1
     end;
 
-    insert into public.reservas (fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado)
+    insert into public.reservas (fecha, jornada, grupo, voluntario_id, asignado_por_id, nombre_voluntario, nota, cupos, estado)
     values (
       p_fecha,
       p_jornada,
       'argos',
+      v_objetivo.id,
       v_voluntario.id,
-      v_voluntario.nombre,
-      nullif(trim(coalesce(p_nota, '')), ''),
+      v_objetivo.nombre,
+      v_nota_limpia,
       v_cupos_solicitados,
       'confirmada'
     )
@@ -241,14 +328,15 @@ begin
       else 1
     end;
 
-    insert into public.reservas (fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado)
+    insert into public.reservas (fecha, jornada, grupo, voluntario_id, asignado_por_id, nombre_voluntario, nota, cupos, estado)
     values (
       p_fecha,
       p_jornada,
       'mosqueteros',
+      v_objetivo.id,
       v_voluntario.id,
-      v_voluntario.nombre,
-      nullif(trim(coalesce(p_nota, '')), ''),
+      v_objetivo.nombre,
+      v_nota_limpia,
       v_cupos_solicitados,
       'confirmada'
     )
@@ -269,14 +357,15 @@ begin
       else 1
     end;
 
-    insert into public.reservas (fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado)
+    insert into public.reservas (fecha, jornada, grupo, voluntario_id, asignado_por_id, nombre_voluntario, nota, cupos, estado)
     values (
       p_fecha,
       p_jornada,
       'ambos',
+      v_objetivo.id,
       v_voluntario.id,
-      v_voluntario.nombre,
-      nullif(trim(coalesce(p_nota, '')), ''),
+      v_objetivo.nombre,
+      v_nota_limpia,
       v_cupos_solicitados,
       'confirmada'
     )
@@ -286,33 +375,90 @@ begin
     return;
   end if;
 
-  insert into public.reservas (fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado)
+  insert into public.reservas (fecha, jornada, grupo, voluntario_id, asignado_por_id, nombre_voluntario, nota, cupos, estado)
   values (
     p_fecha,
     p_jornada,
     'argos',
+    v_objetivo.id,
     v_voluntario.id,
-    v_voluntario.nombre,
-    nullif(trim(coalesce(p_nota, '')), ''),
+    v_objetivo.nombre,
+    v_nota_limpia,
     v_max_cupos - v_cupos_argos,
     'confirmada'
   )
   returning * into v_reserva;
   return next v_reserva;
 
-  insert into public.reservas (fecha, jornada, grupo, voluntario_id, nombre_voluntario, nota, cupos, estado)
+  insert into public.reservas (fecha, jornada, grupo, voluntario_id, asignado_por_id, nombre_voluntario, nota, cupos, estado)
   values (
     p_fecha,
     p_jornada,
     'mosqueteros',
+    v_objetivo.id,
     v_voluntario.id,
-    v_voluntario.nombre,
-    nullif(trim(coalesce(p_nota, '')), ''),
+    v_objetivo.nombre,
+    v_nota_limpia,
     v_max_cupos - v_cupos_mosqueteros,
     'confirmada'
   )
   returning * into v_reserva;
   return next v_reserva;
+
+  return;
+end;
+$$;
+
+drop function if exists public.actualizar_reserva_admin(uuid, uuid, text);
+
+create or replace function public.actualizar_reserva_admin(
+  p_id uuid,
+  p_voluntario_id uuid,
+  p_nota text default null
+)
+returns setof public.reservas
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin public.voluntarios;
+  v_objetivo public.voluntarios;
+  v_reserva public.reservas;
+begin
+  select * into v_admin from public.obtener_voluntario_actual() limit 1;
+  if v_admin.id is null then
+    raise exception 'VOLUNTARIO_NO_AUTORIZADO';
+  end if;
+
+  if v_admin.rol <> 'admin' then
+    raise exception 'NO_AUTORIZADO_ASIGNAR';
+  end if;
+
+  select *
+    into v_objetivo
+    from public.voluntarios
+   where id = p_voluntario_id
+     and activo = true
+   limit 1;
+
+  if not found then
+    raise exception 'VOLUNTARIO_DESTINO_INVALIDO';
+  end if;
+
+  update public.reservas
+     set voluntario_id = v_objetivo.id,
+         asignado_por_id = v_admin.id,
+         nombre_voluntario = v_objetivo.nombre,
+         nota = nullif(trim(coalesce(p_nota, '')), ''),
+         actualizado_en = now()
+   where id = p_id
+     and estado = 'confirmada'
+  returning * into v_reserva;
+
+  if found then
+    return next v_reserva;
+  end if;
 
   return;
 end;
@@ -362,12 +508,197 @@ begin
 end;
 $$;
 
-revoke all on function public.crear_reserva_segura(date, text, text, text, integer, boolean) from public, anon;
-revoke all on function public.cancelar_reserva_segura(uuid) from public, anon;
+drop function if exists public.listar_voluntarios_admin();
 
-grant execute on function public.crear_reserva_segura(date, text, text, text, integer, boolean)
+create or replace function public.listar_voluntarios_admin()
+returns setof public.voluntarios
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin public.voluntarios;
+begin
+  select * into v_admin from public.obtener_voluntario_actual() limit 1;
+  if v_admin.id is null or v_admin.rol <> 'admin' then
+    raise exception 'NO_AUTORIZADO_ADMIN';
+  end if;
+
+  return query
+    select *
+      from public.voluntarios
+     order by lower(trim(nombre)) asc, creado_en asc;
+end;
+$$;
+
+drop function if exists public.crear_voluntario_admin(text, text, text, text);
+
+create or replace function public.crear_voluntario_admin(
+  p_nombre text,
+  p_email text,
+  p_telefono text default null,
+  p_rol text default 'voluntario'
+)
+returns setof public.voluntarios
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin public.voluntarios;
+  v_nombre text := trim(coalesce(p_nombre, ''));
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_telefono text := nullif(trim(coalesce(p_telefono, '')), '');
+  v_rol text := lower(trim(coalesce(p_rol, 'voluntario')));
+  v_nuevo public.voluntarios;
+begin
+  select * into v_admin from public.obtener_voluntario_actual() limit 1;
+  if v_admin.id is null or v_admin.rol <> 'admin' then
+    raise exception 'NO_AUTORIZADO_ADMIN';
+  end if;
+
+  if v_nombre = '' or v_email = '' then
+    raise exception 'DATOS_INVALIDOS';
+  end if;
+
+  if v_rol not in ('voluntario', 'admin') then
+    raise exception 'ROL_INVALIDO';
+  end if;
+
+  insert into public.voluntarios (email, nombre, telefono, rol, activo)
+  values (v_email, v_nombre, v_telefono, v_rol, true)
+  returning * into v_nuevo;
+
+  return next v_nuevo;
+  return;
+exception
+  when unique_violation then
+    raise exception 'EMAIL_DUPLICADO';
+end;
+$$;
+
+drop function if exists public.actualizar_voluntario_admin(uuid, text, text, text, boolean);
+
+create or replace function public.actualizar_voluntario_admin(
+  p_id uuid,
+  p_nombre text default null,
+  p_telefono text default null,
+  p_rol text default null,
+  p_activo boolean default null
+)
+returns setof public.voluntarios
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin public.voluntarios;
+  v_actual public.voluntarios;
+  v_nombre text;
+  v_telefono text;
+  v_rol text;
+  v_activo boolean;
+  v_actualizado public.voluntarios;
+begin
+  select * into v_admin from public.obtener_voluntario_actual() limit 1;
+  if v_admin.id is null or v_admin.rol <> 'admin' then
+    raise exception 'NO_AUTORIZADO_ADMIN';
+  end if;
+
+  select *
+    into v_actual
+    from public.voluntarios
+   where id = p_id
+   limit 1;
+
+  if not found then
+    raise exception 'VOLUNTARIO_NO_ENCONTRADO';
+  end if;
+
+  v_nombre := case
+    when p_nombre is null then v_actual.nombre
+    else trim(p_nombre)
+  end;
+
+  if v_nombre = '' then
+    raise exception 'DATOS_INVALIDOS';
+  end if;
+
+  v_telefono := case
+    when p_telefono is null then v_actual.telefono
+    else nullif(trim(p_telefono), '')
+  end;
+
+  v_rol := case
+    when p_rol is null then v_actual.rol
+    else lower(trim(p_rol))
+  end;
+
+  if v_rol not in ('voluntario', 'admin') then
+    raise exception 'ROL_INVALIDO';
+  end if;
+
+  v_activo := coalesce(p_activo, v_actual.activo);
+
+  if p_id = v_admin.id and (not v_activo or v_rol <> 'admin') then
+    raise exception 'AUTO_BLOQUEO_ADMIN';
+  end if;
+
+  update public.voluntarios
+     set nombre = v_nombre,
+         telefono = v_telefono,
+         rol = v_rol,
+         activo = v_activo,
+         actualizado_en = now()
+   where id = p_id
+  returning * into v_actualizado;
+
+  return next v_actualizado;
+  return;
+end;
+$$;
+
+drop function if exists public.puede_activar_voluntario(text);
+
+create or replace function public.puede_activar_voluntario(
+  p_email text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.voluntarios v
+     where lower(trim(v.email)) = lower(trim(coalesce(p_email, '')))
+       and v.activo = true
+       and v.auth_user_id is null
+  );
+$$;
+
+revoke all on function public.puede_activar_voluntario(text) from public;
+grant execute on function public.puede_activar_voluntario(text) to anon, authenticated;
+
+revoke all on function public.crear_reserva_segura(date, text, text, text, integer, boolean, uuid) from public, anon;
+revoke all on function public.actualizar_reserva_admin(uuid, uuid, text) from public, anon;
+revoke all on function public.cancelar_reserva_segura(uuid) from public, anon;
+revoke all on function public.listar_voluntarios_admin() from public, anon;
+revoke all on function public.crear_voluntario_admin(text, text, text, text) from public, anon;
+revoke all on function public.actualizar_voluntario_admin(uuid, text, text, text, boolean) from public, anon;
+
+grant execute on function public.crear_reserva_segura(date, text, text, text, integer, boolean, uuid)
+  to authenticated;
+grant execute on function public.actualizar_reserva_admin(uuid, uuid, text)
   to authenticated;
 grant execute on function public.cancelar_reserva_segura(uuid)
+  to authenticated;
+grant execute on function public.listar_voluntarios_admin()
+  to authenticated;
+grant execute on function public.crear_voluntario_admin(text, text, text, text)
+  to authenticated;
+grant execute on function public.actualizar_voluntario_admin(uuid, text, text, text, boolean)
   to authenticated;
 
 -- Habilitar Realtime sobre la tabla reservas (si no esta agregada aun)

@@ -7,16 +7,30 @@ import {
   type Jornada,
   type ReservaDB,
 } from '../composables/useAgendaReservas'
-import { useAuthVoluntario } from '../composables/useAuthVoluntario'
+import { useAuthVoluntario, type RolVoluntario } from '../composables/useAuthVoluntario'
+import { useVoluntariosAdmin } from '../composables/useVoluntariosAdmin'
+import ModalVoluntariosAdmin from './ModalVoluntariosAdmin.vue'
 import argosImg from '../assets/dogs/Argos.webp'
-import celesteImg from '../assets/dogs/Celeste_2.webp'
-import coquetaImg from '../assets/dogs/Coqueta.webp'
-import coqueta2Img from '../assets/dogs/Coqueta_2.webp'
+import celeste2Img from '../assets/dogs/Celeste_2.webp'
+import coquetaImg from '../assets/dogs/Coqueta_3.webp'
+import celesteImg from '../assets/dogs/Celeste.webp'
 import murcyImg from '../assets/dogs/Murcy.webp'
 import tobyImg from '../assets/dogs/Toby.webp'
 import toby2Img from '../assets/dogs/Toby_2.webp'
 
 const { voluntario, cerrarSesion } = useAuthVoluntario()
+const esAdmin = computed(() => voluntario.value?.rol === 'admin')
+
+const {
+  voluntarios,
+  voluntariosActivos,
+  cargandoVoluntarios,
+  guardandoVoluntario,
+  errorVoluntarios,
+  cargarVoluntarios,
+  crearVoluntario,
+  actualizarVoluntario,
+} = useVoluntariosAdmin()
 
 const ireSoloYo = ref(false)
 
@@ -34,11 +48,11 @@ interface DiaAgenda {
 
 const PERRITOS_POR_DIA: { nombre: string; imagen: string }[] = [
   { nombre: 'Argos', imagen: argosImg },
-  { nombre: 'Celeste', imagen: celesteImg },
+  { nombre: 'Celeste', imagen: celeste2Img },
   { nombre: 'Coqueta', imagen: coquetaImg },
   { nombre: 'Murcy', imagen: murcyImg },
   { nombre: 'Toby', imagen: tobyImg },
-  { nombre: 'Coqueta', imagen: coqueta2Img },
+  { nombre: 'Celeste', imagen: celesteImg },
   { nombre: 'Toby', imagen: toby2Img },
 ]
 
@@ -76,6 +90,7 @@ const {
   errorMensaje,
   cargarSemana,
   reservarCupo,
+  actualizarReservaAdmin,
   cancelarReserva,
   suscribirCambios,
 } = useAgendaReservas()
@@ -89,6 +104,9 @@ function actualizarEstadoConexion() {
   enLinea.value = conectado
   if (reconectado) {
     void refrescarSemanaActual()
+    if (esAdmin.value) {
+      void cargarVoluntarios()
+    }
   }
 }
 
@@ -99,11 +117,35 @@ const desplazamientoSemanas = ref(0)
 const seleccionActiva = ref<{ fechaISO: string; jornada: Jornada } | null>(null)
 const grupoSeleccionado = ref<GrupoReserva>('ambos')
 const notaVoluntario = ref('')
+const voluntarioAsignadoId = ref('')
 const errorModal = ref<string | null>(null)
+
+// Estado del modal de reasignación/edición para admin
+const reservaPorEditar = ref<ReservaDB | null>(null)
+const voluntarioEditadoId = ref('')
+const notaEditada = ref('')
+const errorEdicionModal = ref<string | null>(null)
+
+// Modal de gestión de voluntarios (solo admin)
+const modalVoluntariosAbierto = ref(false)
 
 // Estado del modal de confirmación para quitar reserva
 const reservaPorCancelar = ref<ReservaDB | null>(null)
 const errorCancelacionModal = ref<string | null>(null)
+
+const opcionesVoluntariosActivos = computed(() => {
+  if (voluntariosActivos.value.length > 0) {
+    return voluntariosActivos.value
+  }
+  return voluntario.value ? [voluntario.value] : []
+})
+
+const asignandoAOtroVoluntario = computed(
+  () =>
+    esAdmin.value &&
+    Boolean(voluntarioAsignadoId.value) &&
+    voluntarioAsignadoId.value !== voluntario.value?.id
+)
 
 // Utilidad para formatear fecha local a YYYY-MM-DD
 function formatearISO(fecha: Date): string {
@@ -236,6 +278,10 @@ function abrirFormulario(fechaISO: string, jornada: Jornada) {
   errorModal.value = null
   notaVoluntario.value = ''
   ireSoloYo.value = false
+  voluntarioAsignadoId.value = voluntario.value?.id ?? ''
+  if (esAdmin.value && voluntarios.value.length === 0) {
+    void cargarVoluntarios()
+  }
   seleccionActiva.value = { fechaISO, jornada }
 }
 
@@ -273,6 +319,7 @@ async function confirmarReserva() {
     nota: notaVoluntario.value.trim() || undefined,
     maxCupos: CUPOS_MAXIMOS_POR_TURNO,
     bloquearJornada: ireSoloYo.value,
+    voluntarioId: esAdmin.value ? voluntarioAsignadoId.value || undefined : undefined,
   })
 
   if (!ok) {
@@ -327,8 +374,88 @@ async function confirmarCancelacion() {
   reservaPorCancelar.value = null
 }
 
+function abrirEdicionReserva(reserva: ReservaDB) {
+  if (!esAdmin.value || !enLinea.value || guardando.value) return
+  errorEdicionModal.value = null
+  voluntarioEditadoId.value = reserva.voluntario_id ?? voluntario.value?.id ?? ''
+  notaEditada.value = reserva.nota ?? ''
+  if (voluntarios.value.length === 0) {
+    void cargarVoluntarios()
+  }
+  reservaPorEditar.value = reserva
+}
+
+function cerrarEdicionReserva() {
+  if (guardando.value) return
+  reservaPorEditar.value = null
+  errorEdicionModal.value = null
+}
+
+async function confirmarEdicionReserva() {
+  if (!reservaPorEditar.value || guardando.value || !esAdmin.value) return
+
+  if (!enLinea.value) {
+    errorEdicionModal.value = 'Sin conexión a internet. Conéctate para guardar los cambios.'
+    return
+  }
+
+  if (!voluntarioEditadoId.value) {
+    errorEdicionModal.value = 'Selecciona un voluntario activo.'
+    return
+  }
+
+  errorEdicionModal.value = null
+  const ok = await actualizarReservaAdmin({
+    id: reservaPorEditar.value.id,
+    voluntarioId: voluntarioEditadoId.value,
+    nota: notaEditada.value.trim() || null,
+  })
+
+  if (!ok) {
+    errorEdicionModal.value =
+      errorMensaje.value ?? 'No se pudo actualizar la reserva. Intenta nuevamente.'
+    return
+  }
+
+  reservaPorEditar.value = null
+}
+
+function abrirModalVoluntarios() {
+  if (!esAdmin.value) return
+  modalVoluntariosAbierto.value = true
+  if (enLinea.value) {
+    void cargarVoluntarios()
+  }
+}
+
+async function manejarCrearVoluntario(payload: {
+  nombre: string
+  email: string
+  telefono?: string
+  rol: RolVoluntario
+}) {
+  await crearVoluntario(payload)
+}
+
+async function manejarActualizarVoluntario(
+  id: string,
+  cambios: { nombre?: string; telefono?: string | null; rol?: RolVoluntario; activo?: boolean }
+) {
+  await actualizarVoluntario(id, cambios)
+}
+
 // Carga inicial, recarga al cambiar de semana y suscripción Realtime
 let desuscribir: (() => void) | null = null
+
+watch(
+  esAdmin,
+  (admin) => {
+    if (admin && enLinea.value) {
+      void cargarVoluntarios()
+    }
+  },
+  { immediate: true }
+)
 
 watch(
   () => desplazamientoSemanas.value,
@@ -369,13 +496,24 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <button
-          type="button"
-          class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema px-2.5 py-1 text-xs font-medium text-cacao hover:bg-canela-suave hover:text-espresso"
-          @click="cerrarSesion"
-        >
-          Cerrar sesión
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="esAdmin"
+            type="button"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-arena-suave px-2.5 py-1 text-xs font-semibold text-espresso hover:bg-arena"
+            @click="abrirModalVoluntarios"
+          >
+            Voluntarios
+          </button>
+
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema px-2.5 py-1 text-xs font-medium text-cacao hover:bg-canela-suave hover:text-espresso"
+            @click="cerrarSesion"
+          >
+            Cerrar sesión
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -448,7 +586,7 @@ onUnmounted(() => {
 
     <!-- Aviso de error general si falla la lectura o cancelación -->
     <div
-      v-if="errorMensaje && !seleccionActiva && !reservaPorCancelar"
+      v-if="errorMensaje && !seleccionActiva && !reservaPorCancelar && !reservaPorEditar"
       class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
     >
       {{ errorMensaje }}
@@ -628,17 +766,36 @@ onUnmounted(() => {
                           >
                             Ambos
                           </span>
+                          <span
+                            v-if="reserva.asignado_por_id && reserva.asignado_por_id !== reserva.voluntario_id"
+                            class="shrink-0 rounded bg-[#efe4da] px-1 py-0.5 text-[9px] font-medium text-cacao"
+                            title="Turno asignado por administrador"
+                          >
+                            Asignado
+                          </span>
                         </div>
-                        <button
-                          v-if="!dia.esPasado && puedeCancelar(reserva)"
-                          type="button"
-                          :title="enLinea ? 'Quitar reserva' : 'Sin conexión a internet'"
-                          :disabled="!enLinea || cancelandoId !== null"
-                          class="shrink-0 cursor-pointer text-xs font-semibold text-rose-700 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-40"
-                          @click="solicitarCancelacion(reserva)"
-                        >
-                          {{ cancelandoId === reserva.id ? '…' : '✕' }}
-                        </button>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                          <button
+                            v-if="!dia.esPasado && esAdmin"
+                            type="button"
+                            :title="enLinea ? 'Reasignar voluntario o editar nota' : 'Sin conexión a internet'"
+                            :disabled="!enLinea || guardando || cancelandoId !== null"
+                            class="cursor-pointer text-xs font-semibold text-cacao hover:text-espresso disabled:cursor-not-allowed disabled:opacity-40"
+                            @click="abrirEdicionReserva(reserva)"
+                          >
+                            ✎
+                          </button>
+                          <button
+                            v-if="!dia.esPasado && puedeCancelar(reserva)"
+                            type="button"
+                            :title="enLinea ? 'Quitar reserva' : 'Sin conexión a internet'"
+                            :disabled="!enLinea || cancelandoId !== null"
+                            class="cursor-pointer text-xs font-semibold text-rose-700 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-40"
+                            @click="solicitarCancelacion(reserva)"
+                          >
+                            {{ cancelandoId === reserva.id ? '…' : '✕' }}
+                          </button>
+                        </div>
                       </div>
                       <p v-if="reserva.nota" class="mt-0.5 break-words text-[11px] text-cacao">
                         {{ reserva.nota }}
@@ -662,7 +819,7 @@ onUnmounted(() => {
                 :title="!enLinea ? 'Sin conexión a internet' : undefined"
                 @click="abrirFormulario(dia.fechaISO, jornada)"
               >
-                {{ enLinea ? '+ Tomar cupo' : 'Sin conexión' }}
+                {{ enLinea ? (esAdmin ? '+ Tomar / asignar' : '+ Tomar cupo') : 'Sin conexión' }}
               </button>
 
               <p
@@ -748,7 +905,30 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2 text-xs">
+          <div v-if="esAdmin">
+            <label for="select-voluntario-asignar" class="block text-xs font-medium text-espresso">
+              Asignar a voluntario *
+            </label>
+            <select
+              id="select-voluntario-asignar"
+              v-model="voluntarioAsignadoId"
+              :disabled="guardando || cargandoVoluntarios"
+              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            >
+              <option
+                v-for="op in opcionesVoluntariosActivos"
+                :key="op.id"
+                :value="op.id"
+              >
+                {{ op.nombre }}{{ op.id === voluntario?.id ? ' (Tú)' : '' }}
+              </option>
+            </select>
+            <p v-if="cargandoVoluntarios" class="mt-1 text-[11px] text-cacao">
+              Cargando voluntarios registrados...
+            </p>
+          </div>
+
+          <div v-else class="rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2 text-xs">
             <span class="text-cacao">Voluntario:</span>
             <span class="ml-1 font-semibold text-espresso">&#128062; {{ voluntario?.nombre }}</span>
           </div>
@@ -772,7 +952,7 @@ onUnmounted(() => {
         <div class="mt-3 flex items-center justify-between rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2.5">
           <div class="pr-3">
             <p class="text-xs font-semibold text-espresso">
-              Iré solo yo
+              {{ asignandoAOtroVoluntario ? 'Va solo este voluntario' : 'Iré solo yo' }}
             </p>
             <p class="text-[11px] text-cacao">
               {{
@@ -818,7 +998,13 @@ onUnmounted(() => {
             "
             @click="confirmarReserva"
           >
-            {{ guardando ? 'Guardando...' : 'Confirmar cupo' }}
+            {{
+              guardando
+                ? 'Guardando...'
+                : asignandoAOtroVoluntario
+                  ? 'Confirmar asignación'
+                  : 'Confirmar cupo'
+            }}
           </button>
         </div>
       </div>
@@ -880,5 +1066,111 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Modal admin: Reasignar voluntario o editar nota de una reserva -->
+    <div
+      v-if="reservaPorEditar"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-espresso/45 p-4"
+      @click.self="cerrarEdicionReserva"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-editar-reserva"
+        class="w-full max-w-sm rounded-xl border border-[#e6d8cc] bg-crema-calida p-5 shadow-lg"
+      >
+        <h2 id="titulo-editar-reserva" class="text-lg font-bold text-espresso">
+          Reasignar o editar reserva
+        </h2>
+        <p class="mt-0.5 text-xs text-cacao">
+          {{ ETIQUETAS_GRUPO[reservaPorEditar.grupo] }} · {{ CONFIG_JORNADAS[reservaPorEditar.jornada].titulo }} · {{ reservaPorEditar.fecha }}
+        </p>
+
+        <div
+          v-if="!enLinea"
+          class="mt-3 rounded-lg border border-[#e3be7c] bg-arena-suave px-3 py-2 text-xs text-espresso"
+        >
+          Sin conexión a internet. Conéctate para guardar los cambios.
+        </div>
+
+        <div
+          v-if="errorEdicionModal"
+          class="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"
+        >
+          {{ errorEdicionModal }}
+        </div>
+
+        <div class="mt-3 space-y-3">
+          <div>
+            <label for="select-voluntario-editar" class="block text-xs font-medium text-espresso">
+              Voluntario asignado *
+            </label>
+            <select
+              id="select-voluntario-editar"
+              v-model="voluntarioEditadoId"
+              :disabled="guardando || cargandoVoluntarios"
+              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            >
+              <option
+                v-for="op in opcionesVoluntariosActivos"
+                :key="op.id"
+                :value="op.id"
+              >
+                {{ op.nombre }}{{ op.id === voluntario?.id ? ' (Tú)' : '' }}
+              </option>
+            </select>
+          </div>
+
+          <div>
+            <label for="input-nota-editar" class="block text-xs font-medium text-espresso">
+              Nota opcional
+            </label>
+            <input
+              id="input-nota-editar"
+              v-model="notaEditada"
+              type="text"
+              placeholder="Ej. Llevo 2 kg de pellet y agua limpia"
+              :disabled="guardando"
+              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+              @keyup.enter="confirmarEdicionReserva"
+            />
+          </div>
+        </div>
+
+        <div class="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium text-cacao hover:bg-canela-suave disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="guardando"
+            @click="cerrarEdicionReserva"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded-lg bg-canela px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-canela-oscuro disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="guardando || !enLinea || !voluntarioEditadoId"
+            @click="confirmarEdicionReserva"
+          >
+            {{ guardando ? 'Guardando...' : 'Guardar cambios' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <ModalVoluntariosAdmin
+      v-if="esAdmin && voluntario"
+      :abierto="modalVoluntariosAbierto"
+      :voluntario-actual-id="voluntario.id"
+      :voluntarios="voluntarios"
+      :cargando="cargandoVoluntarios"
+      :guardando="guardandoVoluntario"
+      :error-mensaje="errorVoluntarios"
+      :en-linea="enLinea"
+      @cerrar="modalVoluntariosAbierto = false"
+      @recargar="cargarVoluntarios"
+      @crear="manejarCrearVoluntario"
+      @actualizar="manejarActualizarVoluntario"
+    />
   </section>
 </template>
