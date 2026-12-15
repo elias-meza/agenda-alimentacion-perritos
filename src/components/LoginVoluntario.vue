@@ -97,15 +97,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-4 sm:p-6">
-    <div class="overflow-hidden rounded-2xl border border-[#e6d8cc] bg-crema-calida p-6 shadow-sm sm:p-7">
-      <div class="-mx-6 -mt-6 mb-5 border-b border-[#efe4da] bg-gradient-to-b from-arena-suave to-crema-calida px-4 pt-4 pb-0 sm:-mx-7 sm:-mt-7 sm:px-6">
+  <section class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-3 sm:p-6">
+    <div class="overflow-hidden rounded-2xl border border-[#e6d8cc] bg-crema-calida p-5 shadow-sm sm:p-7">
+      <div class="-mx-5 -mt-5 mb-4 border-b border-[#efe4da] bg-gradient-to-b from-arena-suave to-crema-calida px-4 pt-3 pb-0 sm:-mx-7 sm:-mt-7 sm:mb-5 sm:px-6 sm:pt-4">
         <!-- Foto grupal: Argos y Mosqueteros (720×385, fondo transparente, 67 KB) -->
         <div class="flex items-end justify-center">
           <img
             :src="argosMosqueterosImg"
             alt="Argos y Mosqueteros esperando su alimento"
-            class="w-full max-w-xs object-contain object-bottom drop-shadow-sm sm:max-w-sm"
+            class="max-h-32 w-full max-w-xs object-contain object-bottom drop-shadow-sm sm:max-h-44 sm:max-w-sm"
           />
         </div>
       </div>
@@ -149,7 +149,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Modo: Iniciar sesión -->
-      <form v-if="modo === 'login'" class="mt-5 space-y-4" @submit.prevent="enviarLogin">
+      <form v-if="modo === 'login'" class="mt-4 space-y-3 sm:mt-5 sm:space-y-4" @submit.prevent="enviarLogin">
         <div>
           <label for="login-email" class="block text-xs font-medium text-espresso">
             Correo electrónico
@@ -162,7 +162,7 @@ onUnmounted(() => {
             required
             placeholder="voluntario@ejemplo.com"
             :disabled="ocupado"
-            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
           />
         </div>
 
@@ -179,7 +179,7 @@ onUnmounted(() => {
               required
               placeholder="••••••••"
               :disabled="ocupado"
-              class="w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 pr-16 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+              class="w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 pr-16 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
             />
             <button
               type="button"
@@ -218,7 +218,7 @@ onUnmounted(() => {
       </form>
 
       <!-- Modo: Crear contraseña (primer ingreso) -->
-      <form v-else-if="modo === 'activar'" class="mt-5 space-y-4" @submit.prevent="enviarActivacion">
+      <form v-else-if="modo === 'activar'" class="mt-4 space-y-3 sm:mt-5 sm:space-y-4" @submit.prevent="enviarActivacion">
         <div>
           <label for="activar-email" class="block text-xs font-medium text-espresso">
             Correo registrado por el administrador
@@ -231,7 +231,7 @@ onUnmounted(() => {
             required
             placeholder="voluntario@ejemplo.com"
             :disabled="ocupado"
-            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
           />
         </div>
 
@@ -249,7 +249,7 @@ onUnmounted(() => {
               required
               placeholder="••••••••"
               :disabled="ocupado"
-              class="w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 pr-16 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+              class="w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 pr-16 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
             />
             <button
               type="button"
@@ -274,7 +274,7 @@ onUnmounted(() => {
             required
             placeholder="••••••••"
             :disabled="ocupado"
-            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
           />
         </div>
 
@@ -298,7 +298,7 @@ onUnmounted(() => {
       </form>
 
       <!-- Modo: Recuperar / restablecer contraseña -->
-      <form v-else class="mt-5 space-y-4" @submit.prevent="enviarRecuperacion">
+      <form v-else class="mt-4 space-y-3 sm:mt-5 sm:space-y-4" @submit.prevent="enviarRecuperacion">
         <div>
           <label for="recuperar-email" class="block text-xs font-medium text-espresso">
             Correo electrónico
@@ -311,7 +311,7 @@ onUnmounted(() => {
             required
             placeholder="voluntario@ejemplo.com"
             :disabled="ocupado"
-            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+            class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
           />
         </div>
 
@@ -334,7 +334,7 @@ onUnmounted(() => {
         </div>
       </form>
 
-      <p class="mt-5 border-t border-[#efe4da] pt-3 text-center text-[11px] text-cacao">
+      <p class="mt-4 border-t border-[#efe4da] pt-2.5 text-center text-[11px] text-cacao sm:mt-5 sm:pt-3">
         Acceso exclusivo para voluntarios registrados de Argos y Mosqueteros.
       </p>
     </div>

@@ -148,6 +148,34 @@ const asignandoAOtroVoluntario = computed(
     voluntarioAsignadoId.value !== voluntario.value?.id
 )
 
+const puedeBloquearGrupoSeleccionado = computed(() => {
+  if (!seleccionActiva.value) return false
+  const { fechaISO, jornada } = seleccionActiva.value
+  const argosLibre = obtenerCuposGrupo(fechaISO, jornada, 'argos') === 0
+  const mosqueterosLibre = obtenerCuposGrupo(fechaISO, jornada, 'mosqueteros') === 0
+
+  if (grupoSeleccionado.value === 'argos') return argosLibre
+  if (grupoSeleccionado.value === 'mosqueteros') return mosqueterosLibre
+  return argosLibre || mosqueterosLibre
+})
+
+const descripcionBloqueoSwitch = computed(() => {
+  const nombreGrupo = ETIQUETAS_GRUPO[grupoSeleccionado.value]
+  if (!puedeBloquearGrupoSeleccionado.value) {
+    return `Ya hay un voluntario en ${nombreGrupo}; solo queda 1 cupo disponible.`
+  }
+  if (grupoSeleccionado.value === 'ambos') {
+    return 'Ocupa los cupos restantes de Argos y Mosqueteros y los deja cerrados.'
+  }
+  return `Ocupa los 2 cupos de ${nombreGrupo} y deja ese grupo cerrado.`
+})
+
+watch(puedeBloquearGrupoSeleccionado, (puede) => {
+  if (!puede && ireSoloYo.value) {
+    ireSoloYo.value = false
+  }
+})
+
 // Utilidad para formatear fecha local a YYYY-MM-DD
 function formatearISO(fecha: Date): string {
   const yyyy = fecha.getFullYear()
@@ -510,10 +538,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="mx-auto max-w-6xl p-4 sm:p-6">
+  <section class="mx-auto max-w-6xl p-3 sm:p-6">
     <!-- Encabezado, sesión de voluntario y controles de navegación semanal -->
-    <header class="mb-6 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6d8cc] bg-crema-calida px-3.5 py-2 shadow-2xs">
+    <header class="mb-4 space-y-2.5 sm:mb-6 sm:space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6d8cc] bg-crema-calida px-3 py-1.5 shadow-2xs sm:px-3.5 sm:py-2">
         <div class="flex items-center gap-2 text-xs">
           <span aria-hidden="true">&#128062;</span>
           <span class="font-semibold text-espresso">{{ voluntario?.nombre }}</span>
@@ -545,13 +573,13 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex items-start gap-3">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div class="flex items-start gap-2.5 sm:gap-3">
           <span
             aria-hidden="true"
-            class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-arena shadow-2xs ring-1 ring-espresso/10"
+            class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-arena shadow-2xs ring-1 ring-espresso/10 sm:h-10 sm:w-10"
           >
-            <svg viewBox="0 0 32 32" class="h-6 w-6">
+            <svg viewBox="0 0 32 32" class="h-5 w-5 sm:h-6 sm:w-6">
               <circle cx="9.5" cy="11.5" r="2.6" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
               <circle cx="14.2" cy="8.2" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
               <circle cx="19.6" cy="8.6" r="2.5" fill="#5e464c" stroke="#4a2519" stroke-width="1.6" />
@@ -565,13 +593,14 @@ onUnmounted(() => {
             </svg>
           </span>
           <div>
-            <h1 class="text-2xl font-bold text-espresso">
+            <h1 class="text-xl font-bold text-espresso sm:text-2xl">
               Agenda Semanal
             </h1>
-            <p class="text-sm text-cacao">
+            <p class="text-xs text-cacao sm:text-sm">
               Semana del <span class="font-semibold text-espresso">{{ rangoSemanaTexto }}</span>
-              · Máximo {{ CUPOS_MAXIMOS_POR_TURNO }} cupos por grupo (Argos y Mosqueteros) en cada jornada.
-              <span v-if="cargando" class="ml-2 font-medium text-canela">Actualizando...</span>
+              <span class="sm:hidden"> · Máx. {{ CUPOS_MAXIMOS_POR_TURNO }}/grupo</span>
+              <span class="hidden sm:inline"> · Máximo {{ CUPOS_MAXIMOS_POR_TURNO }} cupos por grupo (Argos y Mosqueteros) en cada jornada.</span>
+              <span v-if="cargando" class="ml-1.5 font-medium text-canela">Actualizando...</span>
             </p>
           </div>
         </div>
@@ -624,21 +653,21 @@ onUnmounted(() => {
     </div>
 
     <!-- Agenda semanal en filas por día (2 columnas AM / PM) -->
-    <div class="space-y-3">
+    <div class="space-y-2.5 sm:space-y-3">
       <article
         v-for="dia in diasSemana"
         :key="dia.fechaISO"
-        class="group flex flex-col gap-3 rounded-xl border p-3.5 transition sm:p-4 lg:flex-row lg:items-stretch lg:gap-4"
+        class="group flex flex-col gap-2.5 rounded-xl border p-3 transition sm:gap-3 sm:p-4 lg:flex-row lg:items-stretch lg:gap-4"
         :class="[
           dia.esHoy
             ? 'border-canela bg-crema-calida ring-2 ring-canela/20 shadow-sm'
             : 'border-[#e6d8cc] bg-crema-calida shadow-2xs',
-          dia.esPasado && !dia.esHoy ? 'opacity-75' : '',
+          dia.esPasado && !dia.esHoy ? 'opacity-80' : '',
         ]"
       >
-        <!-- Cabecera del día con perrito tipo sticker en la zona inferior -->
+        <!-- Cabecera del día con perrito protagonista tipo sticker -->
         <div
-          class="relative flex items-center justify-between border-b border-[#efe4da] pb-2.5 lg:w-36 lg:shrink-0 lg:flex-col lg:items-start lg:justify-between lg:border-r lg:border-b-0 lg:pr-4 lg:pb-0"
+          class="relative flex items-center justify-between border-b border-[#efe4da] pb-2 lg:w-36 lg:shrink-0 lg:flex-col lg:items-start lg:justify-between lg:border-r lg:border-b-0 lg:pr-4 lg:pb-0"
         >
           <div class="relative z-10 flex items-center gap-2 lg:flex-col lg:items-start lg:gap-1">
             <span
@@ -647,7 +676,7 @@ onUnmounted(() => {
             >
               {{ dia.etiquetaCorto }}
             </span>
-            <div class="text-lg font-bold leading-tight text-espresso">
+            <div class="text-base font-bold leading-tight text-espresso sm:text-lg">
               {{ dia.numeroDia }}
             </div>
             <span
@@ -659,37 +688,51 @@ onUnmounted(() => {
           </div>
 
           <!-- Perrito móvil (compacto a la derecha) -->
-          <div class="flex items-center gap-1.5 lg:hidden">
-            <span class="inline-flex items-center gap-1 text-[10px] font-medium text-cacao/75">
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-current">
-                <circle cx="6.5" cy="9.5" r="2" />
-                <circle cx="10.2" cy="6.5" r="1.9" />
-                <circle cx="14.2" cy="6.8" r="1.9" />
-                <circle cx="17.5" cy="10" r="2" />
-                <path
-                  d="M12 11.4c-2.8 0-4.9 2.2-4.9 4.5 0 1.6 1.1 2.6 2.6 2.6.8 0 1.5-.3 2.3-.3s1.5.3 2.3.3c1.5 0 2.6-1 2.6-2.6 0-2.3-2.1-4.5-4.9-4.5Z"
-                />
-              </svg>
-              <span>{{ dia.perrito.nombre }}</span>
-            </span>
+          <div
+            class="flex items-center gap-1.5 lg:hidden"
+            :title="`Perrito del día: ${dia.perrito.nombre} (la jornada cubre Argos y Mosqueteros)`"
+          >
+            <div class="text-right leading-tight">
+              <span class="block text-[9px] font-medium uppercase tracking-wider text-cacao">
+                Perrito del día
+              </span>
+              <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-espresso">
+                <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-canela">
+                  <circle cx="6.5" cy="9.5" r="2" />
+                  <circle cx="10.2" cy="6.5" r="1.9" />
+                  <circle cx="14.2" cy="6.8" r="1.9" />
+                  <circle cx="17.5" cy="10" r="2" />
+                  <path
+                    d="M12 11.4c-2.8 0-4.9 2.2-4.9 4.5 0 1.6 1.1 2.6 2.6 2.6.8 0 1.5-.3 2.3-.3s1.5.3 2.3.3c1.5 0 2.6-1 2.6-2.6 0-2.3-2.1-4.5-4.9-4.5Z"
+                  />
+                </svg>
+                <span>{{ dia.perrito.nombre }}</span>
+              </span>
+            </div>
             <img
               :src="dia.perrito.imagen"
-              :alt="dia.perrito.nombre"
+              :alt="`${dia.perrito.nombre}, perrito del día`"
               loading="lazy"
-              class="h-11 w-11 object-contain object-bottom opacity-75"
+              class="h-10 w-10 object-contain object-bottom opacity-85"
             />
           </div>
 
           <!-- Perrito escritorio (asomándose abajo en el espacio libre) -->
-          <div class="pointer-events-none relative mt-2 hidden w-full select-none flex-col items-end lg:flex">
+          <div
+            class="relative mt-2 hidden w-full select-none flex-col items-end lg:flex"
+            :title="`Perrito del día: ${dia.perrito.nombre} (la jornada cubre Argos y Mosqueteros)`"
+          >
             <img
               :src="dia.perrito.imagen"
-              :alt="dia.perrito.nombre"
+              :alt="`${dia.perrito.nombre}, perrito del día`"
               loading="lazy"
-              class="h-24 w-full object-contain object-bottom opacity-55 transition-opacity duration-200 group-hover:opacity-80"
+              class="pointer-events-none h-24 w-full object-contain object-bottom opacity-60 transition-opacity duration-200 group-hover:opacity-85"
             />
-            <span class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium tracking-wide text-cacao/75">
-              <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-current">
+            <span class="mt-0.5 text-[9px] font-medium uppercase tracking-wider text-cacao">
+              Perrito del día
+            </span>
+            <span class="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wide text-espresso">
+              <svg viewBox="0 0 24 24" aria-hidden="true" class="h-2.5 w-2.5 shrink-0 fill-canela">
                 <circle cx="6.5" cy="9.5" r="2" />
                 <circle cx="10.2" cy="6.5" r="1.9" />
                 <circle cx="14.2" cy="6.8" r="1.9" />
@@ -704,15 +747,15 @@ onUnmounted(() => {
         </div>
 
         <!-- Bloques AM / PM lado a lado -->
-        <div class="grid flex-1 grid-cols-1 gap-3 md:grid-cols-2">
+        <div class="grid flex-1 grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2">
           <div
             v-for="jornada in (['AM', 'PM'] as Jornada[])"
             :key="jornada"
-            class="flex flex-col justify-between rounded-lg border p-3 transition"
+            class="flex flex-col justify-between rounded-lg border p-2.5 transition sm:p-3"
             :class="
               jornadaCompleta(dia.fechaISO, jornada)
-                ? 'border-[#e3be7c] bg-arena-suave'
-                : 'border-[#e5c9ba] bg-canela-suave/70'
+                ? 'border-[#cbb7a6] bg-[#f2e8df]'
+                : 'border-[#e0c2b2] bg-canela-suave/65'
             "
           >
             <div>
@@ -721,7 +764,7 @@ onUnmounted(() => {
                   <span class="text-sm font-bold text-espresso">
                     {{ CONFIG_JORNADAS[jornada].titulo }}
                   </span>
-                  <span class="text-xs text-cacao">
+                  <span class="text-xs font-medium text-cacao">
                     {{ CONFIG_JORNADAS[jornada].horario }}
                   </span>
                 </div>
@@ -730,7 +773,7 @@ onUnmounted(() => {
                   :class="
                     jornadaCompleta(dia.fechaISO, jornada)
                       ? 'bg-almohadilla text-white'
-                      : 'bg-[#ebd5c8] text-espresso'
+                      : 'bg-arena text-espresso ring-1 ring-[#d8b778]'
                   "
                 >
                   {{ jornadaCompleta(dia.fechaISO, jornada) ? 'Completo' : 'Disponible' }}
@@ -740,7 +783,7 @@ onUnmounted(() => {
               <!-- Sub-bloques por grupo: Argos y Mosqueteros lado a lado -->
               <div
                 v-if="!dia.esPasado || obtenerReservasTurno(dia.fechaISO, jornada).length > 0"
-                class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
+                class="mt-2 grid grid-cols-1 gap-2 sm:mt-2.5 sm:grid-cols-2"
               >
                 <div
                   v-for="zona in GRUPOS_ZONAS"
@@ -748,8 +791,8 @@ onUnmounted(() => {
                   class="rounded-md border p-2"
                   :class="
                     obtenerCuposGrupo(dia.fechaISO, jornada, zona.id) >= CUPOS_MAXIMOS_POR_TURNO
-                      ? 'border-[#e3be7c] bg-arena-suave/70'
-                      : 'border-[#eadbd0] bg-crema-calida/80'
+                      ? 'border-[#cbb7a6] bg-[#ece0d5]'
+                      : 'border-[#e3d2c5] bg-crema-calida'
                   "
                 >
                   <div class="flex items-center justify-between gap-2">
@@ -770,7 +813,7 @@ onUnmounted(() => {
 
                   <p
                     v-if="obtenerReservasGrupo(dia.fechaISO, jornada, zona.id).length === 0"
-                    class="mt-1.5 text-[11px] text-cacao/70"
+                    class="mt-1.5 text-[11px] font-medium text-cacao"
                   >
                     Sin asignar
                   </p>
@@ -782,7 +825,7 @@ onUnmounted(() => {
                     <li
                       v-for="reserva in obtenerReservasGrupo(dia.fechaISO, jornada, zona.id)"
                       :key="`${zona.id}-${reserva.id}`"
-                      class="rounded bg-crema-calida px-2 py-1.5 text-xs shadow-2xs ring-1 ring-[#e4d5c7]"
+                      class="rounded bg-crema-calida px-2 py-1.5 text-xs shadow-2xs ring-1 ring-[#dfd0c2]"
                     >
                       <div class="flex items-center justify-between gap-1.5">
                         <div class="flex min-w-0 items-center gap-1.5">
@@ -796,6 +839,13 @@ onUnmounted(() => {
                             title="Visita ambos grupos (Argos y Mosqueteros)"
                           >
                             Ambos
+                          </span>
+                          <span
+                            v-if="reserva.cupos === 2"
+                            class="shrink-0 rounded bg-almohadilla/12 px-1.5 py-0.5 text-[10px] font-semibold text-almohadilla ring-1 ring-almohadilla/25"
+                            title="El voluntario reservó los 2 cupos de este grupo"
+                          >
+                            Solo (2/2)
                           </span>
                           <span
                             v-if="reserva.asignado_por_id && reserva.asignado_por_id !== reserva.voluntario_id"
@@ -838,7 +888,7 @@ onUnmounted(() => {
             </div>
 
             <!-- Botón para tomar cupo si aún hay espacio y no es un día pasado -->
-            <div class="mt-3">
+            <div class="mt-2.5 sm:mt-3">
               <button
                 v-if="
                   puedeTomarFecha(dia.fechaISO, dia.esPasado) &&
@@ -855,14 +905,14 @@ onUnmounted(() => {
 
               <p
                 v-else-if="!dia.esPasado && !puedeTomarFecha(dia.fechaISO, dia.esPasado) && jornadaTieneAlgunCupo(dia.fechaISO, jornada)"
-                class="text-center text-xs text-cacao/75"
+                class="rounded-md border border-[#e3be7c]/60 bg-arena-suave/80 px-2 py-1 text-center text-[11px] font-medium text-espresso"
               >
                 Disponible desde la próxima semana
               </p>
 
               <p
                 v-else-if="dia.esPasado && obtenerReservasTurno(dia.fechaISO, jornada).length === 0"
-                class="text-center text-xs text-cacao/70"
+                class="text-center text-xs font-medium text-cacao"
               >
                 Sin registros
               </p>
@@ -980,24 +1030,23 @@ onUnmounted(() => {
               type="text"
               placeholder="Ej. Llevo 2 kg de pellet y agua limpia"
               :disabled="guardando"
-              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
               @keyup.enter="confirmarReserva"
             />
           </div>
         </div>
 
-        <!-- Switch: Iré solo yo / bloquear jornada -->
-        <div class="mt-3 flex items-center justify-between rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2.5">
+        <!-- Switch: Iré solo yo / bloquear grupo -->
+        <div
+          class="mt-3 flex items-center justify-between rounded-lg border border-[#e6d8cc] bg-crema px-3 py-2.5"
+          :class="!puedeBloquearGrupoSeleccionado ? 'opacity-75' : ''"
+        >
           <div class="pr-3">
             <p class="text-xs font-semibold text-espresso">
               {{ asignandoAOtroVoluntario ? 'Va solo este voluntario' : 'Iré solo yo' }}
             </p>
             <p class="text-[11px] text-cacao">
-              {{
-                grupoSeleccionado === 'ambos'
-                  ? 'Llena los cupos restantes de ambos grupos y los deja bloqueados.'
-                  : 'Llena los cupos restantes de este grupo y lo deja bloqueado.'
-              }}
+              {{ descripcionBloqueoSwitch }}
             </p>
           </div>
 
@@ -1005,8 +1054,8 @@ onUnmounted(() => {
             type="button"
             role="switch"
             :aria-checked="ireSoloYo"
-            :disabled="guardando"
-            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50"
+            :disabled="guardando || !puedeBloquearGrupoSeleccionado"
+            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             :class="ireSoloYo ? 'bg-canela' : 'bg-[#d6c5b8]'"
             @click="ireSoloYo = !ireSoloYo"
           >
@@ -1169,7 +1218,7 @@ onUnmounted(() => {
               type="text"
               placeholder="Ej. Llevo 2 kg de pellet y agua limpia"
               :disabled="guardando"
-              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/50 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
+              class="mt-1 w-full rounded-lg border border-[#d6c5b8] bg-crema-calida px-3 py-2 text-sm text-espresso placeholder:text-cacao/65 focus:border-canela focus:outline-none disabled:bg-[#f2eae3]"
               @keyup.enter="confirmarEdicionReserva"
             />
           </div>
