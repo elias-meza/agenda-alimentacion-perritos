@@ -121,6 +121,10 @@ export function useAgendaReservas() {
                 const msg = error.message ?? ''
                 if (msg.includes('SIN_CUPOS')) {
                     errorMensaje.value = 'Este turno ya no tiene cupos disponibles para esta solicitud.'
+                } else if (msg.includes('FUERA_DE_PLAZO_FUTURO')) {
+                    errorMensaje.value = 'Solo puedes tomar turnos hasta la próxima semana (máximo 1 semana hacia el futuro).'
+                } else if (msg.includes('FECHA_PASADA')) {
+                    errorMensaje.value = 'No se pueden registrar turnos en fechas pasadas.'
                 } else if (msg.includes('NO_AUTORIZADO_ASIGNAR')) {
                     errorMensaje.value = 'Solo un administrador puede asignar turnos a otros voluntarios.'
                 } else if (msg.includes('VOLUNTARIO_DESTINO_INVALIDO')) {

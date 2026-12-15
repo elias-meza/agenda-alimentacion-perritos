@@ -133,6 +133,10 @@ function traducirErrorAuth(mensaje: string): string {
     if (lower.includes('password should be at least') || lower.includes('weak_password')) {
         return `La contraseña debe tener al menos ${MIN_LONGITUD_PASSWORD} caracteres.`
     }
+    if (lower.includes('email rate limit exceeded')) {
+        return 'Se ha excedido el límite de solicitudes por correo. Inténtalo más tarde.'
+    }
+    
     return 'No se pudo completar la operación. Verifica los datos e intenta nuevamente.'
 }
 

@@ -58,6 +58,7 @@ const PERRITOS_POR_DIA: { nombre: string; imagen: string }[] = [
 
 // Reglas configurables de la agenda
 const CUPOS_MAXIMOS_POR_TURNO = 2
+const MAX_SEMANAS_FUTURO = 1
 
 const CONFIG_JORNADAS: Record<Jornada, { titulo: string; horario: string }> = {
   AM: { titulo: 'Jornada AM', horario: '08:00 – 10:30' },
@@ -157,6 +158,31 @@ function formatearISO(fecha: Date): string {
 
 const hoyISO = computed(() => formatearISO(new Date()))
 
+const fechaLimiteFuturoISO = computed(() => {
+  const hoy = new Date()
+  hoy.setHours(0, 0, 0, 0)
+  const diaSemana = hoy.getDay()
+  const diffLunes = diaSemana === 0 ? -6 : 1 - diaSemana
+  const finProximaSemana = new Date(hoy)
+  finProximaSemana.setDate(hoy.getDate() + diffLunes + (MAX_SEMANAS_FUTURO * 7) + 6)
+  return formatearISO(finProximaSemana)
+})
+
+const puedeAvanzarSemana = computed(
+  () => esAdmin.value || desplazamientoSemanas.value < MAX_SEMANAS_FUTURO
+)
+
+function puedeTomarFecha(fechaISO: string, esPasado: boolean): boolean {
+  if (esPasado) return false
+  if (esAdmin.value) return true
+  return fechaISO <= fechaLimiteFuturoISO.value
+}
+
+function avanzarSemana() {
+  if (!puedeAvanzarSemana.value) return
+  desplazamientoSemanas.value++
+}
+
 // Calcula los 7 días (lunes a domingo) según el desplazamiento de semanas
 const diasSemana = computed<DiaAgenda[]>(() => {
   const hoy = new Date()
@@ -252,7 +278,10 @@ function jornadaCompleta(fechaISO: string, jornada: Jornada): boolean {
 }
 
 function abrirFormulario(fechaISO: string, jornada: Jornada) {
-  if (!enLinea.value || jornadaCompleta(fechaISO, jornada)) return
+  const esFechaPasada = fechaISO < hoyISO.value
+  if (!enLinea.value || !puedeTomarFecha(fechaISO, esFechaPasada) || jornadaCompleta(fechaISO, jornada)) {
+    return
+  }
 
   const argosDisponible = grupoTieneCupo(fechaISO, jornada, 'argos')
   const mosqueterosDisponible = grupoTieneCupo(fechaISO, jornada, 'mosqueteros')
@@ -567,8 +596,10 @@ onUnmounted(() => {
 
           <button
             type="button"
-            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave"
-            @click="desplazamientoSemanas++"
+            class="cursor-pointer rounded-lg border border-[#dccbbf] bg-crema-calida px-3 py-1.5 text-sm font-medium text-espresso shadow-2xs hover:bg-canela-suave disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="!puedeAvanzarSemana"
+            :title="!puedeAvanzarSemana ? 'Solo puedes tomar turnos hasta la próxima semana' : undefined"
+            @click="avanzarSemana"
           >
             Siguiente →
           </button>
@@ -810,7 +841,7 @@ onUnmounted(() => {
             <div class="mt-3">
               <button
                 v-if="
-                  !dia.esPasado &&
+                  puedeTomarFecha(dia.fechaISO, dia.esPasado) &&
                   jornadaTieneAlgunCupo(dia.fechaISO, jornada)
                 "
                 type="button"
@@ -821,6 +852,13 @@ onUnmounted(() => {
               >
                 {{ enLinea ? (esAdmin ? '+ Tomar / asignar' : '+ Tomar cupo') : 'Sin conexión' }}
               </button>
+
+              <p
+                v-else-if="!dia.esPasado && !puedeTomarFecha(dia.fechaISO, dia.esPasado) && jornadaTieneAlgunCupo(dia.fechaISO, jornada)"
+                class="text-center text-xs text-cacao/75"
+              >
+                Disponible desde la próxima semana
+              </p>
 
               <p
                 v-else-if="dia.esPasado && obtenerReservasTurno(dia.fechaISO, jornada).length === 0"

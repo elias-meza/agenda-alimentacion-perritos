@@ -238,6 +238,8 @@ set search_path = public
 as $$
 declare
   v_max_cupos constant integer := 2;
+  v_hoy_local constant date := (now() at time zone 'America/Santiago')::date;
+  v_fin_proxima_semana constant date := (date_trunc('week', v_hoy_local)::date + 13);
   v_voluntario public.voluntarios;
   v_objetivo public.voluntarios;
   v_nota_limpia text;
@@ -249,6 +251,14 @@ begin
   select * into v_voluntario from public.obtener_voluntario_actual() limit 1;
   if v_voluntario.id is null then
     raise exception 'VOLUNTARIO_NO_AUTORIZADO';
+  end if;
+
+  if p_fecha < v_hoy_local then
+    raise exception 'FECHA_PASADA';
+  end if;
+
+  if v_voluntario.rol <> 'admin' and p_fecha > v_fin_proxima_semana then
+    raise exception 'FUERA_DE_PLAZO_FUTURO';
   end if;
 
   if p_voluntario_id is null or p_voluntario_id = v_voluntario.id then
@@ -715,6 +725,33 @@ begin
   end if;
 end;
 $$;
+
+-- ============================================================================
+-- 4. Log idempotente de recordatorios por correo electronico
+-- ============================================================================
+create table if not exists public.envios_recordatorio (
+  id uuid primary key default gen_random_uuid(),
+  reserva_id uuid not null references public.reservas(id) on delete cascade,
+  fecha date not null,
+  jornada text not null check (jornada in ('AM', 'PM')),
+  voluntario_id uuid null references public.voluntarios(id) on delete set null,
+  email_destino text not null,
+  remitente text not null default 'turnoperruno@gmail.com',
+  estado text not null default 'enviado' check (estado in ('enviado', 'error')),
+  detalle_error text null,
+  enviado_en timestamptz not null default now()
+);
+
+create unique index if not exists idx_envios_recordatorio_reserva_enviado
+  on public.envios_recordatorio (reserva_id, fecha, jornada)
+  where estado = 'enviado';
+
+create index if not exists idx_envios_recordatorio_fecha_jornada
+  on public.envios_recordatorio (fecha, jornada);
+
+alter table public.envios_recordatorio enable row level security;
+
+revoke all on table public.envios_recordatorio from public, anon, authenticated;
 
 -- ============================================================================
 -- Ejemplo para registrar un voluntario desde Supabase:

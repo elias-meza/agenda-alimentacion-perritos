@@ -24,3 +24,11 @@ dist-ssr
 *.sw?
 .env
 .env.local
+.env.*.local
+
+# Supabase CLI y scripts con secretos locales
+supabase/.temp/
+supabase/recordatorios_cron.sql
+
+# Artefactos de desarrollo PWA
+dev-dist/
