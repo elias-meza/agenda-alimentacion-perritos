@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAuthVoluntario } from '../composables/useAuthVoluntario'
-import argosMosqueterosImg from '../assets/dogs/Argos-y-Mosqueteros.webp'
+import argosMosqueterosNavidadImg from '../assets/dogs/Argos-y-Mosqueteros-Navidad.webp'
 
 type ModoLogin = 'login' | 'activar' | 'recuperar'
 
@@ -139,10 +139,10 @@ onUnmounted(() => {
 
         <div class="relative flex w-full flex-col items-center lg:-translate-y-6">
           <img
-            :src="argosMosqueterosImg"
-            alt="Ilustración de Argos y Mosqueteros"
-            width="683"
-            height="365"
+            :src="argosMosqueterosNavidadImg"
+            alt="Ilustración navideña de Argos y Mosqueteros"
+            width="720"
+            height="398"
             class="h-auto max-h-32 w-full max-w-xs object-contain object-bottom drop-shadow-sm sm:max-h-44 sm:max-w-sm lg:max-h-none lg:max-w-[34.25rem] lg:drop-shadow-none"
           />
           <h1 class="mt-6 hidden text-3xl font-bold tracking-[-0.01em] text-espresso lg:block xl:text-[2.125rem] xl:leading-tight">
